@@ -112,14 +112,21 @@ class Overlay(Overlay):
                 block.UpdateEvent(xrfdc.EVENT_MIXER)
                 tile.SetupFIFO(True)
         
-    def plot_adc(self, sample_matrix, window, title="Signal Comparison"):
+    def plot_adc(self, sample_matrix, window, title="Signal Comparison", iq=True):
+        """Plot ADC samples; use iq=False for real samples."""
+        if not iq and np.any(sample_matrix.imag != 0):
+            raise ValueError("Use capture_adc(iq=False) to capture consecutive real samples.")
 
         adc_names = [name.capitalize() for name in self.signal_capture.bram_hierarchies]
 
         signals = sample_matrix[:, 0:window]
-        x = np.arange(window)
+        x = np.arange(signals.shape[1])
 
-        fig, axes = plt.subplots(2, 1, sharex=True, figsize=(12, 6))
+        fig, axes = plt.subplots(
+            2 if iq else 1, 1, sharex=True,
+            figsize=(12, 6 if iq else 4), squeeze=False
+        )
+        axes = axes[:, 0]
 
         colours = [
             'tab:blue',
@@ -150,22 +157,23 @@ class Overlay(Overlay):
         axes[0].set_ylabel("Amplitude")
         axes[0].legend()
 
-        # -- Imaginary part --
-        for i, sig in enumerate(signals):
-            axes[1].plot(
-                x,
-                sig.imag,
-                color=colours[i % len(colours)],
-                linestyle='-',
-                marker=markers[i % len(markers)],
-                markersize=4,
-                label=adc_names[i]
-            )
+        if iq:
+            # -- Imaginary part --
+            for i, sig in enumerate(signals):
+                axes[1].plot(
+                    x,
+                    sig.imag,
+                    color=colours[i % len(colours)],
+                    linestyle='-',
+                    marker=markers[i % len(markers)],
+                    markersize=4,
+                    label=adc_names[i]
+                )
 
-        axes[1].set_title(f"Imag ({title})")
-        axes[1].set_xlabel("Sample Index")
-        axes[1].set_ylabel("Amplitude")
-        axes[1].legend()
+            axes[1].set_title(f"Imag ({title})")
+            axes[1].set_ylabel("Amplitude")
+            axes[1].legend()
+        axes[-1].set_xlabel("Sample Index")
 
         plt.tight_layout()
         plt.show()
