@@ -12,7 +12,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import os
 
-SAMPLE_FREQ = 4000
 
 class Overlay(Overlay):
     """
@@ -23,14 +22,14 @@ class Overlay(Overlay):
     are operating in non-bypass mode.
     """
     def __init__(self,
-                 lmx_freq,
-                 lmk_freq,
-                 dac_mts_reftile,
-                 adc_mts_reftile,
-                 dac_mts_tiles,
-                 adc_mts_tiles,
+                 lmx_freq=500,
+                 lmk_freq=500,
+                 dac_mts_reftile=2,
+                 adc_mts_reftile=2,
+                 dac_mts_tiles=0b0101,
+                 adc_mts_tiles=0b0101,
                  bitfile_name=None,
-                 sync_on_init=True,
+                 sync_on_init=False,
                  **kwargs):
         
         # -- Identify board and set constants --
@@ -58,9 +57,23 @@ class Overlay(Overlay):
             lmk_freq = lmk_freq,
             lmx_freq = lmx_freq
         )
-        
-        self.rfdc.dac_tiles[dac_mts_reftile].DynamicPLLConfig(1, lmx_freq, SAMPLE_FREQ)
-        self.rfdc.adc_tiles[adc_mts_reftile].DynamicPLLConfig(1, lmx_freq, SAMPLE_FREQ)
+
+        self.dac_reftile = self.rfdc.dac_tiles[dac_mts_reftile]
+        self.adc_reftile = self.rfdc.adc_tiles[adc_mts_reftile]
+
+        # -- Configure DAC/ADC PLLs for MTS --
+        self.dac_reftile.DynamicPLLConfig(1, lmx_freq, self.dac_reftile.PLLConfig['SampleRate'] * 1e3)
+        self.adc_reftile.DynamicPLLConfig(1, lmx_freq, self.adc_reftile.PLLConfig['SampleRate'] * 1e3)
+
+        # -- MTS clk wizard soft reset --
+        self.sysref_capture.clkwiz.mmio.write_reg(0x0000, 0x000A) # necessary else adc won't synch consistently
+
+        # -- Identify if DACs/ADCs are using mixers (NCOs) --
+        self.mixers = False
+        for reftile in (self.dac_reftile, self.adc_reftile):
+            if reftile.blocks[0].MixerSettings['MixerType'] == xrfdc.MIXER_TYPE_FINE:
+                self.mixers = True
+                break
         
         self.mts = MultiTileSynchronisation(
             rfdc = self.rfdc,
@@ -69,12 +82,34 @@ class Overlay(Overlay):
             adc_active = adc_mts_tiles,
             dac_reftile = dac_mts_reftile,
             adc_reftile = adc_mts_reftile,
-            DigitalFeatureSynch=True,
+            DigitalFeatureSynch=self.mixers,
             sync_on_init=sync_on_init,
         )
         
         # -- Insert your functionality below! --
-        
+
+    def generate_sinusoid(self, frequency):
+        """Generate a sinusoid; frequency is in Hz."""
+        dac_block = self.dac_reftile.blocks[0]
+        Fs = dac_block.BlockStatus['SamplingFreq'] * 1e9 / dac_block.InterpolationFactor
+        N = self.signal_player.length // 2 if self.mixers else self.signal_player.length
+        t = np.arange(N, dtype=np.float64) / Fs
+        signal = (np.exp(1j*2*np.pi*frequency*t) if self.mixers
+                  else np.sin(2*np.pi*frequency*t))
+        return signal
+
+    def generate_chirp(self, frequency_range, window=True):
+        """Generate a chirp signal; frequency_range is in Hz."""
+        dac_block = self.dac_reftile.blocks[0]
+        Fs = dac_block.BlockStatus['SamplingFreq'] * 1e9 / dac_block.InterpolationFactor
+        N = self.signal_player.length // 2 if self.mixers else self.signal_player.length
+        t = np.arange(N, dtype=np.single) / Fs
+
+        k = (frequency_range[1] - frequency_range[0]) / t[-1]
+        phase = 2*np.pi*(frequency_range[0]*t + 0.5*k*(t**2))
+        signal = np.exp(1j*phase) if self.mixers else np.cos(phase)
+        return signal if window else signal * np.hanning(N)
+
     def configure_rfdcs(self, dac_freq, adc_freq, nyquist_zone=1):
         """Configure all MTS ADC/DAC tiles and their enabled blocks. This configuration demonstrates the misalignment when no MTS is used.
         """        
@@ -83,15 +118,7 @@ class Overlay(Overlay):
             for b in blocks:
                 block = tile.blocks[b]
                 block.NyquistZone = nyquist_zone
-                block.MixerSettings = {
-                    'CoarseMixFreq': xrfdc.COARSE_MIX_OFF,
-                    'EventSource': xrfdc.EVNT_SRC_IMMEDIATE, # Initially EVNT_SRC_IMMEDIATE
-                    'FineMixerScale': xrfdc.MIXER_SCALE_1P0,
-                    'Freq': dac_freq,
-                    'MixerMode': xrfdc.MIXER_MODE_C2R,
-                    'MixerType': xrfdc.MIXER_TYPE_FINE,
-                    'PhaseOffset': 0.0
-                }
+                block.MixerSettings['Freq'] = dac_freq
                 block.UpdateEvent(xrfdc.EVENT_MIXER)
                 tile.SetupFIFO(True)
 
@@ -100,22 +127,17 @@ class Overlay(Overlay):
             for b in blocks:
                 block = tile.blocks[b]
                 block.NyquistZone = nyquist_zone
-                block.MixerSettings = {
-                    'CoarseMixFreq': xrfdc.COARSE_MIX_OFF,
-                    'EventSource': xrfdc.EVNT_SRC_TILE, # Initially EVNT_SRC_TILE
-                    'FineMixerScale': xrfdc.MIXER_SCALE_1P0,
-                    'Freq': -adc_freq,
-                    'MixerMode': xrfdc.MIXER_MODE_R2C,
-                    'MixerType': xrfdc.MIXER_TYPE_FINE,
-                    'PhaseOffset': 0.0
-                }
+                block.MixerSettings['Freq'] = -adc_freq
                 block.UpdateEvent(xrfdc.EVENT_MIXER)
                 tile.SetupFIFO(True)
         
-    def plot_adc(self, sample_matrix, window, title="Signal Comparison", iq=True):
-        """Plot ADC samples; use iq=False for real samples."""
+    def plot_adc(self, sample_matrix, window, title="Signal Comparison"):
+
+        iq = self.adc_reftile.blocks[0].MixerSettings['MixerMode'] in (
+            xrfdc.MIXER_MODE_R2C, xrfdc.MIXER_MODE_C2C)
+
         if not iq and np.any(sample_matrix.imag != 0):
-            raise ValueError("Use capture_adc(iq=False) to capture consecutive real samples.")
+            raise ValueError("Hardware suggests a complex signal was captured.")
 
         adc_names = [name.capitalize() for name in self.signal_capture.bram_hierarchies]
 
@@ -128,52 +150,34 @@ class Overlay(Overlay):
         )
         axes = axes[:, 0]
 
-        colours = [
-            'tab:blue',
-            'tab:orange',
-            'tab:green',
-            'tab:red',
-            'tab:purple',
-            'tab:pink',
-            'tab:olive',
-            'tab:cyan'
-        ]
-        
-        markers = ['o', 'x', 's', '^', 'd', '*', 'v', 'P']
-
-        # -- Real part --
-        for i, sig in enumerate(signals):
-            axes[0].plot(
-                x,
-                sig.real,
-                color=colours[i % len(colours)],
-                linestyle='-',
-                marker=markers[i % len(markers)],
-                markersize=4,
-                label=adc_names[i]
-            )
-
-        axes[0].set_title(f"Real ({title})")
-        axes[0].set_ylabel("Amplitude")
-        axes[0].legend()
-
-        if iq:
-            # -- Imaginary part --
-            for i, sig in enumerate(signals):
-                axes[1].plot(
+        # -- Real and imaginary parts --
+        for ax, part, values in zip(axes, ('Real', 'Imag'), (signals.real, signals.imag)):
+            for i, sig in enumerate(values):
+                ax.plot(
                     x,
-                    sig.imag,
-                    color=colours[i % len(colours)],
+                    sig,
+                    color=COLOURS[i % len(COLOURS)],
                     linestyle='-',
-                    marker=markers[i % len(markers)],
+                    marker=MARKERS[i % len(MARKERS)],
                     markersize=4,
                     label=adc_names[i]
                 )
 
-            axes[1].set_title(f"Imag ({title})")
-            axes[1].set_ylabel("Amplitude")
-            axes[1].legend()
+            ax.set_title(f"{part} ({title})")
+            ax.set_ylabel("Amplitude")
+            ax.legend()
         axes[-1].set_xlabel("Sample Index")
 
         plt.tight_layout()
         plt.show()
+
+
+
+
+
+
+
+
+
+COLOURS = ['tab:blue','tab:orange','tab:green','tab:red','tab:purple','tab:pink','tab:olive','tab:cyan']
+MARKERS = ['o', 'x', 's', '^', 'd', '*', 'v', 'P']
