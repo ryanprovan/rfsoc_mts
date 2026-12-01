@@ -77,7 +77,6 @@ class Overlay(Overlay):
         
         self.mts = MultiTileSynchronisation(
             rfdc = self.rfdc,
-            clkwiz = self.sysref_capture.clkwiz,
             dac_active = dac_mts_tiles,
             adc_active = adc_mts_tiles,
             dac_reftile = dac_mts_reftile,
