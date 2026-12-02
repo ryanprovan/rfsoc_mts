@@ -16,8 +16,8 @@ class MultiTileSynchronisation():
         rfdc,
         dac_active=0b1111,
         adc_active=0b1111,
-        dac_reftile=0,
-        adc_reftile=0,
+        dac_reftile=None,
+        adc_reftile=None,
         nco_dac=1000,
         nco_adc=1000,
         DigitalFeatureSynch=False,
@@ -32,8 +32,8 @@ class MultiTileSynchronisation():
             rfdc: PYNQ RFDC driver object.
             dac_active: Bitmask describing DAC tiles to synchronise.
             adc_active: Bitmask describing ADC tiles to synchronise.
-            dac_reftile: MTS reference DAC tile; clock-distribution source when used.
-            adc_reftile: MTS reference ADC tile; clock-distribution source when used.
+            dac_reftile: MTS reference DAC tile; inferred from clock routing if None.
+            adc_reftile: MTS reference ADC tile; inferred from clock routing if None.
             nco_dac: DAC NCO frequency in MHz.
             nco_adc: ADC NCO frequency in MHz.
             DigitalFeatureSynch: Enable Digital Feature Synchronisation.
@@ -44,8 +44,6 @@ class MultiTileSynchronisation():
 
         # -- Init attributes --
         self.rfdc = rfdc
-        self.dac_reftile = dac_reftile
-        self.adc_reftile = adc_reftile
         self.dfs_en = DigitalFeatureSynch
         self._nco_dac = nco_dac
         self._nco_adc = nco_adc
@@ -56,6 +54,8 @@ class MultiTileSynchronisation():
         self.adc_active = sum(1 << tile for tile in self.rfdc_dict["ADC"]) # Removing disabled ADC tiles
 
         ## -- Initialise MTS for DAC & ADC tiles --
+        self.dac_reftile = self._discover_mts_reftile(xrfdc.DAC_TILE) if dac_reftile is None else dac_reftile
+        self.adc_reftile = self._discover_mts_reftile(xrfdc.ADC_TILE) if adc_reftile is None else adc_reftile
         self.dac_config = self.rfdc.MultiConverter_Init(RefTile=self.dac_reftile)
         self.dac_config['Tiles'] = self.dac_active
         self.adc_config = self.rfdc.MultiConverter_Init(RefTile=self.adc_reftile)
@@ -97,6 +97,7 @@ class MultiTileSynchronisation():
 
         # -- Synchronise digital features --
         if self.dfs_en:
+            # TODO: Read NCO frequencies from selected tiles; the clock reference may be outside rfdc_dict.
             dac_block = self.rfdc_dict["DAC"][self.dac_reftile][0]
             adc_block = self.rfdc_dict["ADC"][self.adc_reftile][0]
             self.nco_dac = self.rfdc.dac_tiles[self.dac_reftile].blocks[dac_block].MixerSettings['Freq']
@@ -179,6 +180,45 @@ class MultiTileSynchronisation():
         self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config, xrfdc.MTS_SYSREF_ENABLE)
         sleep(0.1)
         self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config, xrfdc.MTS_SYSREF_DISABLE)
+
+    def _discover_reftile(self, converter_type):
+        """Infer the MTS reference tile from the active tiles' clock routing."""
+        name = "DAC" if converter_type == xrfdc.DAC_TILE else "ADC"
+        tiles = self.rfdc_dict[name].keys()
+        if not tiles:
+            return 0
+
+        # -- Discover clock distributions for the active tiles --
+        tile_sources = {}
+        clock_forwarding = False
+
+        for dist in self.rfdc.ClkDistribution['Distributions']:
+            if dist['SourceTileId'] == 0xFF:
+                continue
+            for tile in tiles:
+                if dist['SampleRates'][converter_type][tile] > 0:
+                    tile_sources[tile] = (dist['SourceType'], dist['SourceTileId'])
+                    if dist['DistributedClock'] != 0:
+                        clock_forwarding = True
+
+        # Every selected tile must have a known clock source.
+        if len(tile_sources) != len(tiles):
+            raise ValueError("Clock routing could not be determined for all selected tiles.")
+
+        # Independent clocks use reference tile 0.
+        if not clock_forwarding:
+            return 0
+
+        # Forwarded clocks must share one source across all selected tiles.
+        sources = set(tile_sources.values())
+        if len(sources) != 1:
+            raise ValueError("Selected tiles use multiple clock distributions; specify an MTS reference tile.")
+
+        source_type, source_tile = sources.pop()
+        if source_type != converter_type:
+            raise ValueError("Clock supplied by another converter type; specify an MTS reference tile.")
+
+        return source_tile
 
     def _discover_rfdcs(self, dac_bitmask=0b0000, adc_bitmask=0b0000):
         """Function to identify which of the desired MTS DAC/ADC tiles are
