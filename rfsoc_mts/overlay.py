@@ -15,11 +15,12 @@ import os
 
 class Overlay(Overlay):
     """
-    This overlay demonstrates RFSoC Multi-Tile Synchronization (MTS), enabling latency
-    alignment across multiple RF-ADC and RF-DAC tiles. It supports synchronization of
-    the RF Data Converter (RFDC) blocks, including NCO-enabled operation, by implementing
-    digital feature synchronization. This is a key aspect of MTS when the data converters
-    are operating in non-bypass mode.
+    This overlay demonstrates RFSoC Multi-Tile Synchronization (MTS), enabling
+    latency alignment across multiple RF-ADC and RF-DAC tiles. It supports
+    synchronization of the RF Data Converter (RFDC) blocks, including
+    NCO-enabled operation, by implementing digital feature synchronization.
+    This is a key aspect of MTS when the data converters are operating in
+    non-bypass mode.
     """
     def __init__(self,
                  lmx_freq=500,
@@ -77,8 +78,8 @@ class Overlay(Overlay):
         
         self.mts = MultiTileSynchronisation(
             rfdc = self.rfdc,
-            dac_active = dac_mts_tiles,
-            adc_active = adc_mts_tiles,
+            dac_tiles = dac_mts_tiles,
+            adc_tiles = adc_mts_tiles,
             dac_reftile = dac_mts_reftile,
             adc_reftile = adc_mts_reftile,
             DigitalFeatureSynch=self.mixers,
@@ -88,7 +89,9 @@ class Overlay(Overlay):
         # -- Insert your functionality below! --
 
     def generate_sinusoid(self, frequency):
-        """Generate a sinusoid; frequency is in Hz."""
+        """
+        Generate a sinusoid; frequency is in Hz.
+        """
         dac_block = self.dac_reftile.blocks[0]
         Fs = dac_block.BlockStatus['SamplingFreq'] * 1e9 / dac_block.InterpolationFactor
         N = self.signal_player.length // 2 if self.mixers else self.signal_player.length
@@ -98,7 +101,9 @@ class Overlay(Overlay):
         return signal
 
     def generate_chirp(self, frequency_range, window=True):
-        """Generate a chirp signal; frequency_range is in Hz."""
+        """
+        Generate a chirp signal; frequency_range is in Hz.
+        """
         dac_block = self.dac_reftile.blocks[0]
         Fs = dac_block.BlockStatus['SamplingFreq'] * 1e9 / dac_block.InterpolationFactor
         N = self.signal_player.length // 2 if self.mixers else self.signal_player.length
@@ -110,9 +115,11 @@ class Overlay(Overlay):
         return signal if window else signal * np.hanning(N)
 
     def configure_rfdcs(self, dac_freq, adc_freq, nyquist_zone=1):
-        """Configure all MTS ADC/DAC tiles and their enabled blocks. This configuration demonstrates the misalignment when no MTS is used.
-        """        
-        for t, blocks in self.mts.rfdc_dict["DAC"].items():
+        """
+        Configure all MTS ADC/DAC tiles and their enabled blocks. This
+        configuration demonstrates the misalignment when no MTS is used.
+        """
+        for t, blocks in self.mts.dac_dict.items():
             tile = self.rfdc.dac_tiles[t]
             for b in blocks:
                 block = tile.blocks[b]
@@ -121,7 +128,7 @@ class Overlay(Overlay):
                 block.UpdateEvent(xrfdc.EVENT_MIXER)
                 tile.SetupFIFO(True)
 
-        for t, blocks in self.mts.rfdc_dict["ADC"].items():
+        for t, blocks in self.mts.adc_dict.items():
             tile = self.rfdc.adc_tiles[t]
             for b in blocks:
                 block = tile.blocks[b]

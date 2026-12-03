@@ -14,8 +14,8 @@ class MultiTileSynchronisation():
     def __init__(
         self,
         rfdc,
-        dac_active=0b1111,
-        adc_active=0b1111,
+        dac_tiles=0b1111,
+        adc_tiles=0b1111,
         dac_reftile=None,
         adc_reftile=None,
         nco_dac=1000,
@@ -23,23 +23,24 @@ class MultiTileSynchronisation():
         DigitalFeatureSynch=False,
         sync_on_init=True
     ):
-        """Provide a high-level interface for RFSoC Multi-Tile Synchronisation.
-
-        Synchronise RF-ADC and RF-DAC tiles, with optional digital feature
-        synchronisation for NCO-enabled operation in non-bypass designs.
+        """
+        Configure and synchronise RFSoC RF-ADC and RF-DAC tiles using
+        Multi-Tile Synchronisation (MTS). Optional digital feature
+        synchronisation is supported for designs that employ digital fine
+        mixers.
 
         Args:
             rfdc: PYNQ RFDC driver object.
-            dac_active: Bitmask describing DAC tiles to synchronise.
-            adc_active: Bitmask describing ADC tiles to synchronise.
-            dac_reftile: MTS reference DAC tile; inferred from clock routing if None.
-            adc_reftile: MTS reference ADC tile; inferred from clock routing if None.
+            dac_tiles: Bitmask describing DAC tiles to synchronise.
+            adc_tiles: Bitmask describing ADC tiles to synchronise.
+            dac_reftile: MTS reference DAC tile; inferred from clock routing
+                if None.
+            adc_reftile: MTS reference ADC tile; inferred from clock routing
+                if None.
             nco_dac: DAC NCO frequency in MHz.
             nco_adc: ADC NCO frequency in MHz.
             DigitalFeatureSynch: Enable Digital Feature Synchronisation.
             sync_on_init: Synchronise during initialisation.
-
-        rfdc_dict stores enabled RFDC blocks on the tiles selected by the MTS bitmasks.
         """
 
         # -- Init attributes --
@@ -48,20 +49,8 @@ class MultiTileSynchronisation():
         self._nco_dac = nco_dac
         self._nco_adc = nco_adc
 
-        # -- Discover enabled RFDC tiles/blocks against specified bitmasks --
-        self.rfdc_dict = self._discover_rfdcs(dac_active, adc_active)
-        self.dac_active = sum(1 << tile for tile in self.rfdc_dict["DAC"]) # Removing disabled DAC tiles
-        self.adc_active = sum(1 << tile for tile in self.rfdc_dict["ADC"]) # Removing disabled ADC tiles
-
-        ## -- Initialise MTS for DAC & ADC tiles --
-        self.dac_reftile = self._discover_mts_reftile(xrfdc.DAC_TILE) if dac_reftile is None else dac_reftile
-        self.adc_reftile = self._discover_mts_reftile(xrfdc.ADC_TILE) if adc_reftile is None else adc_reftile
-        self.dac_config = self.rfdc.MultiConverter_Init(RefTile=self.dac_reftile)
-        self.dac_config['Tiles'] = self.dac_active
-        self.adc_config = self.rfdc.MultiConverter_Init(RefTile=self.adc_reftile)
-        self.adc_config['Tiles'] = self.adc_active
-
-        self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config, xrfdc.MTS_SYSREF_ENABLE) # Ensure SYSREF capture is enabled
+        # -- Configure MTS --
+        self.configure_mts(dac_tiles, adc_tiles, dac_reftile, adc_reftile)
         
         # -- Synchronise on initilisation --
         if sync_on_init:
@@ -80,9 +69,30 @@ class MultiTileSynchronisation():
     @nco_dac.setter
     def nco_dac(self, fc):
         self._sync_nco_dac(fc)
+
+    def configure_mts(self, dac_tiles, adc_tiles, dac_reftile=None, adc_reftile=None):
+        """Configures MTS for the specified DAC/ADC tiles and reference tiles.
+        """
+        # -- Discover RFDC tiles/blocks against bitmasks --
+        self.dac_dict = self._discover_rfdcs(self.rfdc.dac_tiles, dac_tiles)
+        self.adc_dict = self._discover_rfdcs(self.rfdc.adc_tiles, adc_tiles)
+        self.dac_tiles = sum(1 << tile for tile in self.dac_dict) # Removing disabled DAC tiles
+        self.adc_tiles = sum(1 << tile for tile in self.adc_dict) # Removing disabled ADC tiles
+
+        ## -- Initialise MTS config for DAC/ADC tiles --
+        self.dac_reftile = self._discover_reftile(xrfdc.DAC_TILE) if dac_reftile is None else dac_reftile
+        self.adc_reftile = self._discover_reftile(xrfdc.ADC_TILE) if adc_reftile is None else adc_reftile
+        self.dac_config = self.rfdc.MultiConverter_Init(RefTile=self.dac_reftile)
+        self.dac_config['Tiles'] = self.dac_tiles
+        self.adc_config = self.rfdc.MultiConverter_Init(RefTile=self.adc_reftile)
+        self.adc_config['Tiles'] = self.adc_tiles
+
+        self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config,
+                                    xrfdc.MTS_SYSREF_ENABLE) # Ensure SYSREF capture is enabled
     
     def mts_sync(self, DacTargetLatency=-1, AdcTargetLatency=-1):
-        """Synchronises gearbox FIFOs and digital features (if required) for active tiles/blocks.
+        """Synchronises gearbox FIFOs and digital features (if required) for
+        active tiles/blocks.
         """
         self.dac_config['Target_Latency'] = DacTargetLatency
         self.adc_config['Target_Latency'] = AdcTargetLatency
@@ -97,9 +107,9 @@ class MultiTileSynchronisation():
 
         # -- Synchronise digital features --
         if self.dfs_en:
-            # TODO: Read NCO frequencies from selected tiles; the clock reference may be outside rfdc_dict.
-            dac_block = self.rfdc_dict["DAC"][self.dac_reftile][0]
-            adc_block = self.rfdc_dict["ADC"][self.adc_reftile][0]
+            # TODO: Read NCO frequencies from selected tiles; the clock reference may be outside these dictionaries.
+            dac_block = self.dac_dict[self.dac_reftile][0]
+            adc_block = self.adc_dict[self.adc_reftile][0]
             self.nco_dac = self.rfdc.dac_tiles[self.dac_reftile].blocks[dac_block].MixerSettings['Freq']
             self.nco_adc = -self.rfdc.adc_tiles[self.adc_reftile].blocks[adc_block].MixerSettings['Freq']
             
@@ -108,8 +118,8 @@ class MultiTileSynchronisation():
         """Reports MTS results for all enabled RFDCs.
         """
         reports = [
-            ("DAC", self.dac_config, self.rfdc_dict["DAC"]),
-            ("ADC", self.adc_config, self.rfdc_dict["ADC"]),
+            ("DAC", self.dac_config, self.dac_dict),
+            ("ADC", self.adc_config, self.adc_dict),
         ]
 
         for name, config, tile_dict in reports:
@@ -130,7 +140,7 @@ class MultiTileSynchronisation():
         self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config, xrfdc.MTS_SYSREF_DISABLE) # Ensure SYSREF capture is disabled
         
         # -- Set DAC NCO frequency --
-        for t, blocks in self.rfdc_dict["DAC"].items():
+        for t, blocks in self.dac_dict.items():
             tile = self.rfdc.dac_tiles[t]
             for b in blocks:
                 block = tile.blocks[b]
@@ -155,7 +165,7 @@ class MultiTileSynchronisation():
         self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config, xrfdc.MTS_SYSREF_DISABLE) # Ensure SYSREF capture is disabled
         
         # -- Set ADC NCO frequency --
-        for t, blocks in self.rfdc_dict["ADC"].items():
+        for t, blocks in self.adc_dict.items():
             tile = self.rfdc.adc_tiles[t]
             for b in blocks:
                 block = tile.blocks[b]
@@ -182,16 +192,16 @@ class MultiTileSynchronisation():
         self.rfdc.MTS_Sysref_Config(self.dac_config, self.adc_config, xrfdc.MTS_SYSREF_DISABLE)
 
     def _discover_reftile(self, converter_type):
-        """Infer the MTS reference tile from the active tiles' clock routing."""
-        name = "DAC" if converter_type == xrfdc.DAC_TILE else "ADC"
-        tiles = self.rfdc_dict[name].keys()
+        """Infer the MTS reference tile from the active tiles' clock routing.
+        """
+        tile_dict = self.dac_dict if converter_type == xrfdc.DAC_TILE else self.adc_dict
+        tiles = tile_dict.keys()
         if not tiles:
             return 0
 
         # -- Discover clock distributions for the active tiles --
         tile_sources = {}
         clock_forwarding = False
-
         for dist in self.rfdc.ClkDistribution['Distributions']:
             if dist['SourceTileId'] == 0xFF:
                 continue
@@ -220,24 +230,21 @@ class MultiTileSynchronisation():
 
         return source_tile
 
-    def _discover_rfdcs(self, dac_bitmask=0b0000, adc_bitmask=0b0000):
-        """Function to identify which of the desired MTS DAC/ADC tiles are
-        actually enabled in the hardware design.
+    def _discover_rfdcs(self, converter, mask):
+        """Find converter tiles/blocks within the mask which areenabled and
+        configured for MTS.
         """
-        rfdc_dict = {"DAC": {}, "ADC": {}}
-        converters = (("DAC", dac_bitmask, self.rfdc.dac_tiles),
-                      ("ADC", adc_bitmask, self.rfdc.adc_tiles))
+        tile_dict = {}
 
         # -- Discover DAC/ADC tiles --
-        for name, mask, tiles in converters:
-            for tile, driver in enumerate(tiles):
-                if not (mask & (1 << tile)) or driver.CheckTileEnabled() != 0:
-                    continue
-                blocks = tuple(
-                    block for block in range(4)
-                    if driver.blocks[block].CheckBlockEnabled() == 0
-                )
-                if blocks:
-                    rfdc_dict[name][tile] = blocks
+        for tile, driver in enumerate(converter):
+            if not (mask & (1 << tile)) or driver.CheckTileEnabled() != 0 or not driver.MTSEnable:
+                continue
+            blocks = tuple(
+                block for block in range(4)
+                if driver.blocks[block].CheckBlockEnabled() == 0
+            )
+            if blocks:
+                tile_dict[tile] = blocks
 
-        return rfdc_dict
+        return tile_dict
