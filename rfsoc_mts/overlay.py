@@ -69,22 +69,15 @@ class Overlay(Overlay):
         # -- MTS clk wizard soft reset --
         self.sysref_capture.clkwiz.mmio.write_reg(0x0000, 0x000A) # necessary else adc won't synch consistently
 
-        # -- Identify if DACs/ADCs are using mixers (NCOs) --
-        self.mixers = False
-        for reftile in (self.dac_reftile, self.adc_reftile):
-            if reftile.blocks[0].MixerSettings['MixerType'] == xrfdc.MIXER_TYPE_FINE:
-                self.mixers = True
-                break
-        
         self.mts = MultiTileSynchronisation(
             rfdc = self.rfdc,
             dac_tiles = dac_mts_tiles,
             adc_tiles = adc_mts_tiles,
             dac_reftile = dac_mts_reftile,
             adc_reftile = adc_mts_reftile,
-            DigitalFeatureSynch=self.mixers,
             sync_on_init=sync_on_init,
         )
+        self.mixers = self.mts.dfs_en
         
         # -- Insert your functionality below! --
 
@@ -119,18 +112,22 @@ class Overlay(Overlay):
         Configure all MTS ADC/DAC tiles and their enabled blocks. This
         configuration demonstrates the misalignment when no MTS is used.
         """
-        for t, blocks in self.mts.dac_dict.items():
+        for t, tile_data in self.mts.dac_dict['Tiles'].items():
             tile = self.rfdc.dac_tiles[t]
-            for b in blocks:
+            for b, datapath in tile_data['Blocks'].items():
+                if not datapath['FineMixers']:
+                    continue
                 block = tile.blocks[b]
                 block.NyquistZone = nyquist_zone
                 block.MixerSettings['Freq'] = dac_freq
                 block.UpdateEvent(xrfdc.EVENT_MIXER)
                 tile.SetupFIFO(True)
 
-        for t, blocks in self.mts.adc_dict.items():
+        for t, tile_data in self.mts.adc_dict['Tiles'].items():
             tile = self.rfdc.adc_tiles[t]
-            for b in blocks:
+            for b, datapath in tile_data['Blocks'].items():
+                if not datapath['FineMixers']:
+                    continue
                 block = tile.blocks[b]
                 block.NyquistZone = nyquist_zone
                 block.MixerSettings['Freq'] = -adc_freq
