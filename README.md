@@ -62,12 +62,11 @@ The following software is required to use the project files in this repository.
 ### Vivado
 This project can be built with Vivado from the command line. Open Vivado 2025.2 and execute the following commands into the tcl console:
 ```sh
-cd /<repository-location>/boards/<board-name>/rfsoc_mts/
+cd /<repository-location>/boards/<board-name>/rfsoc-mts-bypass/
 ```
-Now that we have moved into the correct directory, make the Vivado project by running the make commands below sequentially.
+Use `rfsoc-mts-mixers/` instead for the fine mixer design. Run `make block_design` to create only the Vivado project, or build the project and bitstream with:
 ```sh
-make block_design
-make bitstream
+make all
 ```
 
 Alternatively, run the entire project build:
