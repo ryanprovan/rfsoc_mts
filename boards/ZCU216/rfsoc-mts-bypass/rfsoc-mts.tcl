@@ -1,6 +1,6 @@
 
 ################################################################
-# This is a generated script based on design: block_design
+# This is a generated script based on design: rfsoc_mts
 #
 # Though there are limitations about the generated script,
 # the main purpose of this utility is to make learning
@@ -41,22 +41,23 @@ if { [string first $scripts_vivado_version $current_vivado_version] == -1 } {
 ################################################################
 
 # To test this script, run the following commands from Vivado Tcl console:
-# source block_design_script.tcl
+# source rfsoc_mts_script.tcl
 
 # If there is no project opened, this script will create a
 # project, but make sure you do not have an existing project
 # <./myproj/project_1.xpr> in the current working folder.
 
+set overlay_name block_design
 set list_projs [get_projects -quiet]
 if { $list_projs eq "" } {
-   create_project project_1 myproj -part xczu49dr-ffvf1760-2-e
+   create_project ${overlay_name} ${overlay_name} -part xczu49dr-ffvf1760-2-e
    set_property BOARD_PART xilinx.com:zcu216:part0:2.0 [current_project]
 }
 
 
 # CHANGE DESIGN NAME HERE
 variable design_name
-set design_name block_design
+set design_name rfsoc_mts
 
 # If you do not already have an existing IP Integrator design open,
 # you can create a design using the following command:
@@ -95,7 +96,7 @@ if { ${design_name} eq "" } {
    set errMsg "Design <$design_name> already exists in your project, please set the variable <design_name> to another value."
    set nRet 1
 } elseif { [get_files -quiet ${design_name}.bd] ne "" } {
-   # USE CASES:
+   # USE CASES: 
    #    6) Current opened design, has components, but diff names, design_name exists in project.
    #    7) No opened design, design_name exists in project.
 
@@ -129,7 +130,7 @@ set bCheckIPsPassed 1
 ##################################################################
 set bCheckIPs 1
 if { $bCheckIPs == 1 } {
-   set list_check_ips "\
+   set list_check_ips "\ 
 xilinx.com:ip:zynq_ultra_ps_e:3.5\
 xilinx.com:ip:usp_rf_data_converter:2.6\
 xilinx.com:ip:proc_sys_reset:5.0\
@@ -227,7 +228,7 @@ proc create_hier_cell_adc_20 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -240,7 +241,7 @@ proc create_hier_cell_adc_20 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -260,7 +261,7 @@ proc create_hier_cell_adc_20 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -349,7 +350,7 @@ proc create_hier_cell_adc_32 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -362,7 +363,7 @@ proc create_hier_cell_adc_32 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -382,7 +383,7 @@ proc create_hier_cell_adc_32 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -471,7 +472,7 @@ proc create_hier_cell_adc_30 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -484,7 +485,7 @@ proc create_hier_cell_adc_30 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -504,7 +505,7 @@ proc create_hier_cell_adc_30 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -593,7 +594,7 @@ proc create_hier_cell_adc_22 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -606,7 +607,7 @@ proc create_hier_cell_adc_22 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -626,7 +627,7 @@ proc create_hier_cell_adc_22 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -715,7 +716,7 @@ proc create_hier_cell_adc_10 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -728,7 +729,7 @@ proc create_hier_cell_adc_10 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -748,7 +749,7 @@ proc create_hier_cell_adc_10 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -837,7 +838,7 @@ proc create_hier_cell_adc_02 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -850,7 +851,7 @@ proc create_hier_cell_adc_02 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -870,7 +871,7 @@ proc create_hier_cell_adc_02 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -959,7 +960,7 @@ proc create_hier_cell_adc_12 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -972,7 +973,7 @@ proc create_hier_cell_adc_12 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -992,7 +993,7 @@ proc create_hier_cell_adc_12 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -1081,7 +1082,7 @@ proc create_hier_cell_adc_00 { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -1094,7 +1095,7 @@ proc create_hier_cell_adc_00 { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {16} $axis_dwidth_converter
 
 
   # Create instance: bmg, and set properties
@@ -1114,7 +1115,7 @@ proc create_hier_cell_adc_00 { parentCell nameHier } {
   # Create instance: bram_capture, and set properties
   set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_capture
 
@@ -1203,6 +1204,7 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
   create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_22
 
   create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_30
+
   create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_32
 
 
@@ -1215,7 +1217,7 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
   # Create instance: bram_ctrl, and set properties
   set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
   set_property -dict [list \
-    CONFIG.DATA_WIDTH {64} \
+    CONFIG.DATA_WIDTH {128} \
     CONFIG.READ_LATENCY {3} \
     CONFIG.SINGLE_PORT_BRAM {1} \
   ] $bram_ctrl
@@ -1228,7 +1230,7 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
 
   # Create instance: axis_dwidth_converter, and set properties
   set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
-  set_property CONFIG.M_TDATA_NUM_BYTES {4} $axis_dwidth_converter
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
 
 
   # Create instance: axis_register_slice, and set properties
@@ -1253,7 +1255,7 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
   # Create instance: bram_player, and set properties
   set bram_player [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_player:1.0 bram_player ]
   set_property -dict [list \
-    CONFIG.DATAWIDTH {64} \
+    CONFIG.DATAWIDTH {128} \
     CONFIG.MEM_SIZE_BYTES {16384} \
   ] $bram_player
 
@@ -1285,10 +1287,10 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
     CONFIG.HAS_TLAST {0} \
     CONFIG.HAS_TREADY {1} \
     CONFIG.HAS_TSTRB {0} \
-    CONFIG.M_TDATA_NUM_BYTES {4} \
+    CONFIG.M_TDATA_NUM_BYTES {8} \
     CONFIG.M_TUSER_WIDTH {0} \
     CONFIG.NUM_MI {8} \
-    CONFIG.S_TDATA_NUM_BYTES {4} \
+    CONFIG.S_TDATA_NUM_BYTES {8} \
     CONFIG.S_TUSER_WIDTH {0} \
     CONFIG.TDEST_WIDTH {0} \
     CONFIG.TID_WIDTH {0} \
@@ -2083,105 +2085,164 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
 
   # Create instance: rfdc, and set properties
   set rfdc [ create_bd_cell -type ip -vlnv xilinx.com:ip:usp_rf_data_converter:2.6 rfdc ]
-  # Enable slices before applying parameters that depend on active tiles.
-  set slice_settings {}
-  set tile_rates {}
-  set adc_types {}
-  foreach tile {0 1 2 3} {
-    lappend tile_rates CONFIG.ADC${tile}_Sampling_Rate 2.0 CONFIG.DAC${tile}_Sampling_Rate 2.0
-    lappend slice_settings CONFIG.ADC_Slice${tile}1_Enable false \
-      CONFIG.DAC_Slice${tile}1_Enable false
-    foreach slice {0 2} {
-      lappend slice_settings CONFIG.ADC_Slice${tile}${slice}_Enable true \
-        CONFIG.DAC_Slice${tile}${slice}_Enable true
-      lappend adc_types CONFIG.ADC_Data_Type${tile}${slice} 1
-    }
-  }
-  set_property -dict $slice_settings $rfdc
-  set_property -dict $tile_rates $rfdc
-  set_property -dict $adc_types $rfdc
   set_property -dict [list \
     CONFIG.ADC0_Clock_Source {2} \
     CONFIG.ADC0_Multi_Tile_Sync {true} \
+    CONFIG.ADC0_Outclk_Freq {250.000} \
+    CONFIG.ADC0_Sampling_Rate {2.0} \
     CONFIG.ADC1_Clock_Source {2} \
     CONFIG.ADC1_Multi_Tile_Sync {true} \
+    CONFIG.ADC1_Outclk_Freq {250.000} \
+    CONFIG.ADC1_Sampling_Rate {2.0} \
     CONFIG.ADC2_Clock_Dist {2} \
     CONFIG.ADC2_Multi_Tile_Sync {true} \
+    CONFIG.ADC2_Outclk_Freq {250.000} \
     CONFIG.ADC2_PLL_Enable {true} \
     CONFIG.ADC2_Refclk_Freq {500.000} \
+    CONFIG.ADC2_Sampling_Rate {2.0} \
     CONFIG.ADC3_Clock_Source {2} \
     CONFIG.ADC3_Multi_Tile_Sync {true} \
-    CONFIG.ADC_Data_Width00 {2} \
-    CONFIG.ADC_Data_Width02 {2} \
-    CONFIG.ADC_Data_Width10 {2} \
-    CONFIG.ADC_Data_Width12 {2} \
-    CONFIG.ADC_Data_Width20 {2} \
-    CONFIG.ADC_Data_Width22 {2} \
-    CONFIG.ADC_Data_Width30 {2} \
-    CONFIG.ADC_Data_Width32 {2} \
-    CONFIG.ADC_Decimation_Mode00 {4} \
-    CONFIG.ADC_Decimation_Mode02 {4} \
-    CONFIG.ADC_Decimation_Mode10 {4} \
-    CONFIG.ADC_Decimation_Mode12 {4} \
-    CONFIG.ADC_Decimation_Mode20 {4} \
-    CONFIG.ADC_Decimation_Mode22 {4} \
-    CONFIG.ADC_Decimation_Mode30 {4} \
-    CONFIG.ADC_Decimation_Mode32 {4} \
-    CONFIG.ADC_Mixer_Type00 {2} \
-    CONFIG.ADC_Mixer_Type02 {2} \
-    CONFIG.ADC_Mixer_Type10 {2} \
-    CONFIG.ADC_Mixer_Type12 {2} \
-    CONFIG.ADC_Mixer_Type20 {2} \
-    CONFIG.ADC_Mixer_Type22 {2} \
-    CONFIG.ADC_Mixer_Type30 {2} \
-    CONFIG.ADC_Mixer_Type32 {2} \
-    CONFIG.ADC_NCO_Freq00 {1.0} \
+    CONFIG.ADC3_Outclk_Freq {250.000} \
+    CONFIG.ADC3_Sampling_Rate {2.0} \
+    CONFIG.ADC_Coarse_Mixer_Freq00 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq02 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq10 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq12 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq20 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq22 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq30 {3} \
+    CONFIG.ADC_Coarse_Mixer_Freq32 {3} \
+    CONFIG.ADC_Data_Type00 {0} \
+    CONFIG.ADC_Data_Type02 {0} \
+    CONFIG.ADC_Data_Type10 {0} \
+    CONFIG.ADC_Data_Type12 {0} \
+    CONFIG.ADC_Data_Type20 {0} \
+    CONFIG.ADC_Data_Type22 {0} \
+    CONFIG.ADC_Data_Type30 {0} \
+    CONFIG.ADC_Data_Type32 {0} \
+    CONFIG.ADC_Data_Width00 {4} \
+    CONFIG.ADC_Data_Width02 {4} \
+    CONFIG.ADC_Data_Width10 {4} \
+    CONFIG.ADC_Data_Width12 {4} \
+    CONFIG.ADC_Data_Width20 {4} \
+    CONFIG.ADC_Data_Width22 {4} \
+    CONFIG.ADC_Data_Width30 {4} \
+    CONFIG.ADC_Data_Width32 {4} \
+    CONFIG.ADC_Decimation_Mode00 {1} \
+    CONFIG.ADC_Decimation_Mode02 {1} \
+    CONFIG.ADC_Decimation_Mode10 {1} \
+    CONFIG.ADC_Decimation_Mode12 {1} \
+    CONFIG.ADC_Decimation_Mode20 {1} \
+    CONFIG.ADC_Decimation_Mode22 {1} \
+    CONFIG.ADC_Decimation_Mode30 {1} \
+    CONFIG.ADC_Decimation_Mode32 {1} \
+    CONFIG.ADC_Mixer_Mode00 {2} \
+    CONFIG.ADC_Mixer_Mode02 {2} \
+    CONFIG.ADC_Mixer_Mode10 {2} \
+    CONFIG.ADC_Mixer_Mode12 {2} \
+    CONFIG.ADC_Mixer_Mode20 {2} \
+    CONFIG.ADC_Mixer_Mode22 {2} \
+    CONFIG.ADC_Mixer_Mode30 {2} \
+    CONFIG.ADC_Mixer_Mode32 {2} \
+    CONFIG.ADC_Mixer_Type00 {1} \
+    CONFIG.ADC_Mixer_Type02 {1} \
+    CONFIG.ADC_Mixer_Type10 {1} \
+    CONFIG.ADC_Mixer_Type12 {1} \
+    CONFIG.ADC_Mixer_Type20 {1} \
+    CONFIG.ADC_Mixer_Type22 {1} \
+    CONFIG.ADC_Mixer_Type30 {1} \
+    CONFIG.ADC_Mixer_Type32 {1} \
+    CONFIG.ADC_Slice00_Enable {true} \
+    CONFIG.ADC_Slice01_Enable {false} \
+    CONFIG.ADC_Slice02_Enable {true} \
+    CONFIG.ADC_Slice10_Enable {true} \
+    CONFIG.ADC_Slice11_Enable {false} \
+    CONFIG.ADC_Slice12_Enable {true} \
+    CONFIG.ADC_Slice20_Enable {true} \
+    CONFIG.ADC_Slice21_Enable {false} \
+    CONFIG.ADC_Slice22_Enable {true} \
+    CONFIG.ADC_Slice30_Enable {true} \
+    CONFIG.ADC_Slice31_Enable {false} \
+    CONFIG.ADC_Slice32_Enable {true} \
     CONFIG.DAC0_Clock_Source {6} \
     CONFIG.DAC0_Multi_Tile_Sync {true} \
+    CONFIG.DAC0_Outclk_Freq {250.000} \
+    CONFIG.DAC0_Sampling_Rate {2.0} \
     CONFIG.DAC1_Clock_Source {6} \
     CONFIG.DAC1_Multi_Tile_Sync {true} \
+    CONFIG.DAC1_Outclk_Freq {250.000} \
+    CONFIG.DAC1_Sampling_Rate {2.0} \
     CONFIG.DAC2_Clock_Dist {2} \
     CONFIG.DAC2_Multi_Tile_Sync {true} \
+    CONFIG.DAC2_Outclk_Freq {250.000} \
     CONFIG.DAC2_PLL_Enable {true} \
     CONFIG.DAC2_Refclk_Freq {500.000} \
+    CONFIG.DAC2_Sampling_Rate {2.0} \
     CONFIG.DAC3_Clock_Source {6} \
     CONFIG.DAC3_Multi_Tile_Sync {true} \
+    CONFIG.DAC3_Outclk_Freq {250.000} \
+    CONFIG.DAC3_Sampling_Rate {2.0} \
+    CONFIG.DAC_Coarse_Mixer_Freq00 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq02 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq10 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq12 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq20 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq22 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq30 {3} \
+    CONFIG.DAC_Coarse_Mixer_Freq32 {3} \
     CONFIG.DAC_Data_Type00 {0} \
+    CONFIG.DAC_Data_Type02 {0} \
     CONFIG.DAC_Data_Type10 {0} \
     CONFIG.DAC_Data_Type12 {0} \
-    CONFIG.DAC_Data_Width00 {2} \
-    CONFIG.DAC_Data_Width02 {2} \
-    CONFIG.DAC_Data_Width10 {2} \
-    CONFIG.DAC_Data_Width12 {2} \
-    CONFIG.DAC_Data_Width20 {2} \
-    CONFIG.DAC_Data_Width22 {2} \
-    CONFIG.DAC_Data_Width30 {2} \
-    CONFIG.DAC_Data_Width32 {2} \
-    CONFIG.DAC_Interpolation_Mode00 {4} \
-    CONFIG.DAC_Interpolation_Mode02 {4} \
-    CONFIG.DAC_Interpolation_Mode10 {4} \
-    CONFIG.DAC_Interpolation_Mode12 {4} \
-    CONFIG.DAC_Interpolation_Mode20 {4} \
-    CONFIG.DAC_Interpolation_Mode22 {4} \
-    CONFIG.DAC_Interpolation_Mode30 {4} \
-    CONFIG.DAC_Interpolation_Mode32 {4} \
-    CONFIG.DAC_Mixer_Type00 {2} \
-    CONFIG.DAC_Mixer_Type02 {2} \
-    CONFIG.DAC_Mixer_Type10 {2} \
-    CONFIG.DAC_Mixer_Type12 {2} \
-    CONFIG.DAC_Mixer_Type20 {2} \
-    CONFIG.DAC_Mixer_Type22 {2} \
-    CONFIG.DAC_Mixer_Type30 {2} \
-    CONFIG.DAC_Mixer_Type32 {2} \
+    CONFIG.DAC_Data_Type20 {0} \
+    CONFIG.DAC_Data_Type22 {0} \
+    CONFIG.DAC_Data_Type30 {0} \
+    CONFIG.DAC_Data_Type32 {0} \
+    CONFIG.DAC_Data_Width00 {4} \
+    CONFIG.DAC_Data_Width02 {4} \
+    CONFIG.DAC_Data_Width10 {4} \
+    CONFIG.DAC_Data_Width12 {4} \
+    CONFIG.DAC_Data_Width20 {4} \
+    CONFIG.DAC_Data_Width22 {4} \
+    CONFIG.DAC_Data_Width30 {4} \
+    CONFIG.DAC_Data_Width32 {4} \
+    CONFIG.DAC_Interpolation_Mode00 {1} \
+    CONFIG.DAC_Interpolation_Mode02 {1} \
+    CONFIG.DAC_Interpolation_Mode10 {1} \
+    CONFIG.DAC_Interpolation_Mode12 {1} \
+    CONFIG.DAC_Interpolation_Mode20 {1} \
+    CONFIG.DAC_Interpolation_Mode22 {1} \
+    CONFIG.DAC_Interpolation_Mode30 {1} \
+    CONFIG.DAC_Interpolation_Mode32 {1} \
+    CONFIG.DAC_Mixer_Mode00 {2} \
+    CONFIG.DAC_Mixer_Mode02 {2} \
+    CONFIG.DAC_Mixer_Mode10 {2} \
+    CONFIG.DAC_Mixer_Mode12 {2} \
+    CONFIG.DAC_Mixer_Mode20 {2} \
+    CONFIG.DAC_Mixer_Mode22 {2} \
+    CONFIG.DAC_Mixer_Mode30 {2} \
+    CONFIG.DAC_Mixer_Mode32 {2} \
+    CONFIG.DAC_Mixer_Type00 {1} \
+    CONFIG.DAC_Mixer_Type02 {1} \
+    CONFIG.DAC_Mixer_Type10 {1} \
+    CONFIG.DAC_Mixer_Type12 {1} \
+    CONFIG.DAC_Mixer_Type20 {1} \
+    CONFIG.DAC_Mixer_Type22 {1} \
+    CONFIG.DAC_Mixer_Type30 {1} \
+    CONFIG.DAC_Mixer_Type32 {1} \
+    CONFIG.DAC_Slice00_Enable {true} \
+    CONFIG.DAC_Slice01_Enable {false} \
+    CONFIG.DAC_Slice02_Enable {true} \
+    CONFIG.DAC_Slice10_Enable {true} \
+    CONFIG.DAC_Slice11_Enable {false} \
+    CONFIG.DAC_Slice12_Enable {true} \
+    CONFIG.DAC_Slice20_Enable {true} \
+    CONFIG.DAC_Slice21_Enable {false} \
+    CONFIG.DAC_Slice22_Enable {true} \
+    CONFIG.DAC_Slice30_Enable {true} \
+    CONFIG.DAC_Slice31_Enable {false} \
+    CONFIG.DAC_Slice32_Enable {true} \
   ] $rfdc
-
-  # Apply the AXI-stream clock rates after the converter datapaths are configured.
-  set stream_clocks {}
-  foreach tile {0 1 2 3} {
-    lappend stream_clocks CONFIG.ADC${tile}_Outclk_Freq 250.000 \
-      CONFIG.DAC${tile}_Outclk_Freq 250.000
-  }
-  set_property -dict $stream_clocks $rfdc
 
 
   # Create instance: sysref_capture
@@ -2395,5 +2456,6 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
 # MAIN FLOW
 ##################################################################
 
-
 create_root_design ""
+
+
