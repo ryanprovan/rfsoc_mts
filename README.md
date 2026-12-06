@@ -14,19 +14,21 @@
 # PYNQ Multi-Tile Sychronisation on RFSoC.
 This repository provides a set of Vivado reference designs and Jupyter Notebooks to demonstrate the syncrhonisation of Radio Frequency Data Converters (RFDCs) on the RFSoC device using the Multi-Tile Synchronisation engine using the PYNQ framework. The repository demonstrates designs targetted for systems whose RFDCs are configured to operate both (1) with digital mixing stages (Digital Feature Synchronisation), and without digital mixing stages (Bypass Mode). Adoption of the Fine Mixers requires extra syncrhonisation stages to achieve phase alignment between data converters.
 
-This repository has been tested with [PYNQ image v4.0](https://github.com/Xilinx/PYNQ/releases) (Vivado 2025.2) for the following RFSoC development boards. Newer PYNQ versions may require different Vivado versions; please verify compatibility against the PYNQ release notes:
+This repository has been tested with [PYNQ image v4.1](https://github.com/Xilinx/PYNQ/releases) (Vivado 2025.2) for the following RFSoC development boards. Newer PYNQ versions may require different Vivado versions; please verify compatibility against the PYNQ release notes:
 
-[* ZCU208(https://www.xilinx.com/products/boards-and-kits/zcu208.html),]: # 
-* [RFSoC4x2](http://rfsoc-pynq.io/),
-* [ZCU208](https://www.xilinx.com/products/boards-and-kits/zcu208.html),
+| Board | PYNQ image | Vivado build | Converter rate |
+| --- | --- | --- | --- |
+| [RFSoC4x2](http://rfsoc-pynq.io/) | 3.1.1 | 2024.1 | 4 GS/s |
+| [ZCU208](https://www.xilinx.com/products/boards-and-kits/zcu208.html) | 3.1.1 | 2024.1 | 4 GS/s |
+| ZCU216 | 4.0.0 | 2025.2 | 2 GS/s |
 
 <p align="center">
   <img src="./demonstration.gif" width="75%" height="75%" />
 </p>
 
 ## Quick Start
-Follow the instructions below to install the Multi-Tile Synchronisation (MTS) Demonstrator now. <b>You will need to ensure that your RFSoC PYNQ board has access to the internet to install this demo</b>.
-*  Power on your RFSoC development board with an SD Card containing a fresh PYNQ v4.0 image or greater.
+Follow the instructions below to install the Multi-Tile Synchronisation (MTS) Demonstrator. <b>You will need to give your board access to the internet</b>.
+*  Power on your RFSoC development board with an SD Card containing a fresh PYNQ v4.1 image or greater.
 *  Navigate to Jupyter Labs by opening a browser (preferably Chrome) and connecting to `http://<board_ip_address>:9090/lab`.
 * We need to open a terminal in Jupyter Lab. Firstly, open a launcher window as shown in the figure below:
 
@@ -40,7 +42,7 @@ Follow the instructions below to install the Multi-Tile Synchronisation (MTS) De
   <img src="./open_terminal_window.jpg" width="50%" height="50%" />
 </p>
 
-Run the code below in the jupyter terminal to install MTS reference design.
+Run the commands below in the Jupyter terminal to install the MTS demonstrator.
 
 > [!WARNING]
 > The commands below modify the `xrfdc` package included with PYNQ. If you have made local changes to this package, you should back them up before installing this repository. Additionally, because these modifications replace the default `xrfdc` package, they may affect the behaviour of other PYNQ designs on your device.
@@ -58,7 +60,7 @@ The following software is required to use the project files in this repository.
 - Vivado Design Suite 2025.2
 
 ### Vivado
-This project can be built with Vivado from the command line. Open Vivado 2025.2 and execute the following into the tcl console:
+This project can be built with Vivado from the command line. Open Vivado 2025.2 and execute the following commands into the tcl console:
 ```sh
 cd /<repository-location>/boards/<board-name>/rfsoc_mts/
 ```
@@ -68,7 +70,7 @@ make block_design
 make bitstream
 ```
 
-Alternatively, you can run the entire project build by executing the following into the tcl console:
+Alternatively, run the entire project build:
 ```sh
 make all
 ```
