@@ -41,7 +41,7 @@ if { [string first $scripts_vivado_version $current_vivado_version] == -1 } {
 ################################################################
 
 # To test this script, run the following commands from Vivado Tcl console:
-# source block_design.tcl
+# source rfsoc_mts_script.tcl
 
 # If there is no project opened, this script will create a
 # project, but make sure you do not have an existing project
@@ -54,10 +54,6 @@ if { $list_projs eq "" } {
    set_property BOARD_PART xilinx.com:zcu216:part0:2.0 [current_project]
 }
 
-set_property target_language Verilog [current_project]
-set_property ip_repo_paths [file normalize "$script_folder/../../iprepo"] [current_project]
-update_ip_catalog
-add_files -fileset constrs_1 -norecurse [file join $script_folder mts.xdc]
 
 # CHANGE DESIGN NAME HERE
 variable design_name
@@ -100,7 +96,7 @@ if { ${design_name} eq "" } {
    set errMsg "Design <$design_name> already exists in your project, please set the variable <design_name> to another value."
    set nRet 1
 } elseif { [get_files -quiet ${design_name}.bd] ne "" } {
-   # USE CASES:
+   # USE CASES: 
    #    6) Current opened design, has components, but diff names, design_name exists in project.
    #    7) No opened design, design_name exists in project.
 
@@ -134,7 +130,7 @@ set bCheckIPsPassed 1
 ##################################################################
 set bCheckIPs 1
 if { $bCheckIPs == 1 } {
-   set list_check_ips "\
+   set list_check_ips "\ 
 xilinx.com:ip:zynq_ultra_ps_e:3.5\
 xilinx.com:ip:usp_rf_data_converter:2.6\
 xilinx.com:ip:proc_sys_reset:5.0\
@@ -181,6 +177,982 @@ if { $bCheckIPsPassed != 1 } {
 # DESIGN PROCs
 ##################################################################
 
+
+# Hierarchical cell: adc_33
+proc create_hier_cell_adc_33 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_33() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_31
+proc create_hier_cell_adc_31 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_31() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_23
+proc create_hier_cell_adc_23 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_23() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_21
+proc create_hier_cell_adc_21 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_21() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_13
+proc create_hier_cell_adc_13 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_13() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_11
+proc create_hier_cell_adc_11 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_11() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_03
+proc create_hier_cell_adc_03 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_03() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
+
+# Hierarchical cell: adc_01
+proc create_hier_cell_adc_01 { parentCell nameHier } {
+
+  variable script_folder
+
+  if { $parentCell eq "" || $nameHier eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2092 -severity "ERROR" "create_hier_cell_adc_01() - Empty argument(s)!"}
+     return
+  }
+
+  # Get object for parentCell
+  set parentObj [get_bd_cells $parentCell]
+  if { $parentObj == "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2090 -severity "ERROR" "Unable to find parent cell <$parentCell>!"}
+     return
+  }
+
+  # Make sure parentObj is hier blk
+  set parentType [get_property TYPE $parentObj]
+  if { $parentType ne "hier" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2091 -severity "ERROR" "Parent <$parentObj> has TYPE = <$parentType>. Expected to be <hier>."}
+     return
+  }
+
+  # Save current instance; Restore later
+  set oldCurInst [current_bd_instance .]
+
+  # Set parent object as current
+  current_bd_instance $parentObj
+
+  # Create cell and set as current instance
+  set hier_obj [create_bd_cell -type hier $nameHier]
+  current_bd_instance $hier_obj
+
+  # Create interface pins
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 S_AXIS
+
+
+  # Create pins
+  create_bd_pin -dir I -type clk s_axis_aclk
+  create_bd_pin -dir I -type rst s_axis_aresetn
+  create_bd_pin -dir I -type clk m_axis_aclk
+  create_bd_pin -dir I -type rst m_axis_aresetn
+  create_bd_pin -dir I trigger
+
+  # Create instance: bram_ctrl, and set properties
+  set bram_ctrl [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_bram_ctrl:4.1 bram_ctrl ]
+  set_property -dict [list \
+    CONFIG.DATA_WIDTH {64} \
+    CONFIG.READ_LATENCY {3} \
+    CONFIG.SINGLE_PORT_BRAM {1} \
+  ] $bram_ctrl
+
+
+  # Create instance: axis_clock_converter, and set properties
+  set axis_clock_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_clock_converter:1.1 axis_clock_converter ]
+  set_property CONFIG.IS_ACLK_ASYNC {1} $axis_clock_converter
+
+
+  # Create instance: axis_dwidth_converter, and set properties
+  set axis_dwidth_converter [ create_bd_cell -type ip -vlnv xilinx.com:ip:axis_dwidth_converter:1.1 axis_dwidth_converter ]
+  set_property CONFIG.M_TDATA_NUM_BYTES {8} $axis_dwidth_converter
+
+
+  # Create instance: bmg, and set properties
+  set bmg [ create_bd_cell -type ip -vlnv xilinx.com:ip:blk_mem_gen:8.4 bmg ]
+  set_property -dict [list \
+    CONFIG.Memory_Type {True_Dual_Port_RAM} \
+    CONFIG.PRIM_type_to_Implement {URAM} \
+    CONFIG.Port_B_Clock {100} \
+    CONFIG.Port_B_Enable_Rate {100} \
+    CONFIG.Port_B_Write_Rate {50} \
+    CONFIG.READ_LATENCY_A {3} \
+    CONFIG.READ_LATENCY_B {3} \
+    CONFIG.Use_RSTB_Pin {true} \
+  ] $bmg
+
+
+  # Create instance: bram_capture, and set properties
+  set bram_capture [ create_bd_cell -type ip -vlnv StrathSDR:mts:bram_capture:1.0 bram_capture ]
+  set_property -dict [list \
+    CONFIG.DATAWIDTH {64} \
+    CONFIG.MEM_SIZE_BYTES {16384} \
+  ] $bram_capture
+
+
+  set_property -dict [ list \
+   CONFIG.MASTER_TYPE {BRAM_CTRL} \
+ ] [get_bd_intf_pins $bram_capture/BRAM_A]
+
+  # Create interface connections
+  connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_clock_converter_M_AXIS [get_bd_intf_pins bram_capture/S_AXIS] [get_bd_intf_pins axis_clock_converter/M_AXIS]
+  connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/S_AXIS] [get_bd_intf_pins axis_dwidth_converter/M_AXIS]
+  connect_bd_intf_net -intf_net bram_capture_0_BRAM_A [get_bd_intf_pins bram_capture/BRAM_A] [get_bd_intf_pins bmg/BRAM_PORTB]
+  connect_bd_intf_net -intf_net ps8_0_axi_periph_M06_AXI [get_bd_intf_pins S_AXI] [get_bd_intf_pins bram_ctrl/S_AXI]
+  connect_bd_intf_net -intf_net usp_rf_data_converter_0_m20_axis [get_bd_intf_pins S_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
+
+  # Create port connections
+  connect_bd_net -net Net1  [get_bd_pins m_axis_aclk] \
+  [get_bd_pins bram_ctrl/s_axi_aclk] \
+  [get_bd_pins axis_clock_converter/m_axis_aclk] \
+  [get_bd_pins bram_capture/axis_aclk]
+  connect_bd_net -net clk_wiz_adc1_clk_out1  [get_bd_pins s_axis_aclk] \
+  [get_bd_pins axis_clock_converter/s_axis_aclk] \
+  [get_bd_pins axis_dwidth_converter/aclk]
+  connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
+  [get_bd_pins bram_ctrl/s_axi_aresetn] \
+  [get_bd_pins axis_clock_converter/m_axis_aresetn] \
+  [get_bd_pins bram_capture/axis_resetn]
+  connect_bd_net -net s_axi_aresetn_2  [get_bd_pins s_axis_aresetn] \
+  [get_bd_pins axis_dwidth_converter/aresetn] \
+  [get_bd_pins axis_clock_converter/s_axis_aresetn]
+  connect_bd_net -net trigger_1  [get_bd_pins trigger] \
+  [get_bd_pins bram_capture/trigger]
+
+  # Restore current instance
+  current_bd_instance $oldCurInst
+}
 
 # Hierarchical cell: adc_20
 proc create_hier_cell_adc_20 { parentCell nameHier } {
@@ -1208,7 +2180,24 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
   create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_22
 
   create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_30
+
   create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_32
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_01
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_03
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_11
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_13
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_21
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_23
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_31
+
+  create_bd_intf_pin -mode Master -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_DAC_33
 
 
   # Create pins
@@ -1292,7 +2281,7 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
     CONFIG.HAS_TSTRB {0} \
     CONFIG.M_TDATA_NUM_BYTES {4} \
     CONFIG.M_TUSER_WIDTH {0} \
-    CONFIG.NUM_MI {8} \
+    CONFIG.NUM_MI {16} \
     CONFIG.S_TDATA_NUM_BYTES {4} \
     CONFIG.S_TUSER_WIDTH {0} \
     CONFIG.TDEST_WIDTH {0} \
@@ -1311,6 +2300,14 @@ proc create_hier_cell_signal_player { parentCell nameHier } {
   connect_bd_intf_net -intf_net Conn8 [get_bd_intf_pins axis_broadcaster/M07_AXIS] [get_bd_intf_pins AXIS_DAC_32]
   connect_bd_intf_net -intf_net S_AXI_1 [get_bd_intf_pins S_AXI] [get_bd_intf_pins smartconnect_0/S00_AXI]
   connect_bd_intf_net -intf_net axi_bram_ctrl_0_BRAM_PORTA [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins bmg/BRAM_PORTA]
+  connect_bd_intf_net -intf_net axis_broadcaster_M08_AXIS [get_bd_intf_pins axis_broadcaster/M08_AXIS] [get_bd_intf_pins AXIS_DAC_01]
+  connect_bd_intf_net -intf_net axis_broadcaster_M09_AXIS [get_bd_intf_pins axis_broadcaster/M09_AXIS] [get_bd_intf_pins AXIS_DAC_03]
+  connect_bd_intf_net -intf_net axis_broadcaster_M10_AXIS [get_bd_intf_pins axis_broadcaster/M10_AXIS] [get_bd_intf_pins AXIS_DAC_11]
+  connect_bd_intf_net -intf_net axis_broadcaster_M11_AXIS [get_bd_intf_pins axis_broadcaster/M11_AXIS] [get_bd_intf_pins AXIS_DAC_13]
+  connect_bd_intf_net -intf_net axis_broadcaster_M12_AXIS [get_bd_intf_pins axis_broadcaster/M12_AXIS] [get_bd_intf_pins AXIS_DAC_21]
+  connect_bd_intf_net -intf_net axis_broadcaster_M13_AXIS [get_bd_intf_pins axis_broadcaster/M13_AXIS] [get_bd_intf_pins AXIS_DAC_23]
+  connect_bd_intf_net -intf_net axis_broadcaster_M14_AXIS [get_bd_intf_pins axis_broadcaster/M14_AXIS] [get_bd_intf_pins AXIS_DAC_31]
+  connect_bd_intf_net -intf_net axis_broadcaster_M15_AXIS [get_bd_intf_pins axis_broadcaster/M15_AXIS] [get_bd_intf_pins AXIS_DAC_33]
   connect_bd_intf_net -intf_net axis_clock_converter_0_M_AXIS [get_bd_intf_pins axis_clock_converter/M_AXIS] [get_bd_intf_pins axis_dwidth_converter/S_AXIS]
   connect_bd_intf_net -intf_net axis_dwidth_converter_0_M_AXIS [get_bd_intf_pins axis_dwidth_converter/M_AXIS] [get_bd_intf_pins axis_register_slice/S_AXIS]
   connect_bd_intf_net -intf_net axis_register_slice_M_AXIS [get_bd_intf_pins axis_register_slice/M_AXIS] [get_bd_intf_pins axis_broadcaster/S_AXIS]
@@ -1402,6 +2399,22 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
 
   create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_32
 
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_01
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_03
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_11
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_13
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_21
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_23
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_31
+
+  create_bd_intf_pin -mode Slave -vlnv xilinx.com:interface:axis_rtl:1.0 AXIS_ADC_33
+
 
   # Create pins
   create_bd_pin -dir I -type clk s_axis_aclk
@@ -1415,7 +2428,7 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   # Create instance: smartconnect, and set properties
   set smartconnect [ create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smartconnect ]
   set_property -dict [list \
-    CONFIG.NUM_MI {9} \
+    CONFIG.NUM_MI {10} \
     CONFIG.NUM_SI {1} \
   ] $smartconnect
 
@@ -1449,7 +2462,47 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   # Create instance: adc_20
   create_hier_cell_adc_20 $hier_obj adc_20
 
+  # Create instance: smartconnect_1, and set properties
+  set smartconnect_1 [ create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smartconnect_1 ]
+  set_property -dict [list \
+    CONFIG.NUM_MI {8} \
+    CONFIG.NUM_SI {1} \
+  ] $smartconnect_1
+
+
+  # Create instance: adc_01
+  create_hier_cell_adc_01 $hier_obj adc_01
+
+  # Create instance: adc_03
+  create_hier_cell_adc_03 $hier_obj adc_03
+
+  # Create instance: adc_11
+  create_hier_cell_adc_11 $hier_obj adc_11
+
+  # Create instance: adc_13
+  create_hier_cell_adc_13 $hier_obj adc_13
+
+  # Create instance: adc_21
+  create_hier_cell_adc_21 $hier_obj adc_21
+
+  # Create instance: adc_23
+  create_hier_cell_adc_23 $hier_obj adc_23
+
+  # Create instance: adc_31
+  create_hier_cell_adc_31 $hier_obj adc_31
+
+  # Create instance: adc_33
+  create_hier_cell_adc_33 $hier_obj adc_33
+
   # Create interface connections
+  connect_bd_intf_net -intf_net AXIS_ADC_01_1 [get_bd_intf_pins AXIS_ADC_01] [get_bd_intf_pins adc_01/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_03_1 [get_bd_intf_pins AXIS_ADC_03] [get_bd_intf_pins adc_03/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_11_1 [get_bd_intf_pins AXIS_ADC_11] [get_bd_intf_pins adc_11/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_13_1 [get_bd_intf_pins AXIS_ADC_13] [get_bd_intf_pins adc_13/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_21_1 [get_bd_intf_pins AXIS_ADC_21] [get_bd_intf_pins adc_21/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_23_1 [get_bd_intf_pins AXIS_ADC_23] [get_bd_intf_pins adc_23/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_31_1 [get_bd_intf_pins AXIS_ADC_31] [get_bd_intf_pins adc_31/S_AXIS]
+  connect_bd_intf_net -intf_net AXIS_ADC_33_1 [get_bd_intf_pins AXIS_ADC_33] [get_bd_intf_pins adc_33/S_AXIS]
   connect_bd_intf_net -intf_net Conn1 [get_bd_intf_pins smartconnect/S00_AXI] [get_bd_intf_pins S_AXI]
   connect_bd_intf_net -intf_net Conn2 [get_bd_intf_pins adc_00/S_AXIS] [get_bd_intf_pins AXIS_ADC_00]
   connect_bd_intf_net -intf_net Conn3 [get_bd_intf_pins adc_02/S_AXIS] [get_bd_intf_pins AXIS_ADC_02]
@@ -1460,6 +2513,14 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   connect_bd_intf_net -intf_net Conn8 [get_bd_intf_pins adc_30/S_AXIS] [get_bd_intf_pins AXIS_ADC_30]
   connect_bd_intf_net -intf_net Conn9 [get_bd_intf_pins adc_32/S_AXIS] [get_bd_intf_pins AXIS_ADC_32]
   connect_bd_intf_net -intf_net S_AXI_1 [get_bd_intf_pins adc_12/S_AXI] [get_bd_intf_pins smartconnect/M03_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M00_AXI [get_bd_intf_pins smartconnect_1/M00_AXI] [get_bd_intf_pins adc_01/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M01_AXI [get_bd_intf_pins smartconnect_1/M01_AXI] [get_bd_intf_pins adc_03/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M02_AXI [get_bd_intf_pins smartconnect_1/M02_AXI] [get_bd_intf_pins adc_11/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M03_AXI [get_bd_intf_pins smartconnect_1/M03_AXI] [get_bd_intf_pins adc_13/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M04_AXI [get_bd_intf_pins smartconnect_1/M04_AXI] [get_bd_intf_pins adc_21/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M05_AXI [get_bd_intf_pins smartconnect_1/M05_AXI] [get_bd_intf_pins adc_23/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M06_AXI [get_bd_intf_pins smartconnect_1/M06_AXI] [get_bd_intf_pins adc_31/S_AXI]
+  connect_bd_intf_net -intf_net smartconnect_1_M07_AXI [get_bd_intf_pins smartconnect_1/M07_AXI] [get_bd_intf_pins adc_33/S_AXI]
   connect_bd_intf_net -intf_net smartconnect_M00_AXI [get_bd_intf_pins smartconnect/M00_AXI] [get_bd_intf_pins adc_00/S_AXI]
   connect_bd_intf_net -intf_net smartconnect_M01_AXI [get_bd_intf_pins smartconnect/M01_AXI] [get_bd_intf_pins adc_02/S_AXI]
   connect_bd_intf_net -intf_net smartconnect_M02_AXI [get_bd_intf_pins smartconnect/M02_AXI] [get_bd_intf_pins adc_10/S_AXI]
@@ -1468,6 +2529,7 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   connect_bd_intf_net -intf_net smartconnect_M06_AXI [get_bd_intf_pins smartconnect/M06_AXI] [get_bd_intf_pins adc_30/S_AXI]
   connect_bd_intf_net -intf_net smartconnect_M07_AXI [get_bd_intf_pins smartconnect/M07_AXI] [get_bd_intf_pins adc_32/S_AXI]
   connect_bd_intf_net -intf_net smartconnect_M08_AXI [get_bd_intf_pins signal_capture_trigger/S_AXI] [get_bd_intf_pins smartconnect/M08_AXI]
+  connect_bd_intf_net -intf_net smartconnect_M09_AXI [get_bd_intf_pins smartconnect/M09_AXI] [get_bd_intf_pins smartconnect_1/S00_AXI]
 
   # Create port connections
   connect_bd_net -net aresetn_1  [get_bd_pins s_axis_aresetn] \
@@ -1478,7 +2540,15 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   [get_bd_pins adc_22/s_axis_aresetn] \
   [get_bd_pins adc_30/s_axis_aresetn] \
   [get_bd_pins adc_32/s_axis_aresetn] \
-  [get_bd_pins adc_20/s_axis_aresetn]
+  [get_bd_pins adc_20/s_axis_aresetn] \
+  [get_bd_pins adc_01/s_axis_aresetn] \
+  [get_bd_pins adc_03/s_axis_aresetn] \
+  [get_bd_pins adc_11/s_axis_aresetn] \
+  [get_bd_pins adc_13/s_axis_aresetn] \
+  [get_bd_pins adc_21/s_axis_aresetn] \
+  [get_bd_pins adc_23/s_axis_aresetn] \
+  [get_bd_pins adc_31/s_axis_aresetn] \
+  [get_bd_pins adc_33/s_axis_aresetn]
   connect_bd_net -net s_axi_aclk_1  [get_bd_pins m_axis_aclk] \
   [get_bd_pins adc_00/m_axis_aclk] \
   [get_bd_pins adc_12/m_axis_aclk] \
@@ -1489,7 +2559,16 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   [get_bd_pins adc_22/m_axis_aclk] \
   [get_bd_pins adc_30/m_axis_aclk] \
   [get_bd_pins adc_32/m_axis_aclk] \
-  [get_bd_pins adc_20/m_axis_aclk]
+  [get_bd_pins adc_20/m_axis_aclk] \
+  [get_bd_pins smartconnect_1/aclk] \
+  [get_bd_pins adc_01/m_axis_aclk] \
+  [get_bd_pins adc_03/m_axis_aclk] \
+  [get_bd_pins adc_11/m_axis_aclk] \
+  [get_bd_pins adc_13/m_axis_aclk] \
+  [get_bd_pins adc_21/m_axis_aclk] \
+  [get_bd_pins adc_23/m_axis_aclk] \
+  [get_bd_pins adc_31/m_axis_aclk] \
+  [get_bd_pins adc_33/m_axis_aclk]
   connect_bd_net -net s_axi_aresetn_1  [get_bd_pins m_axis_aresetn] \
   [get_bd_pins adc_00/m_axis_aresetn] \
   [get_bd_pins adc_02/m_axis_aresetn] \
@@ -1500,7 +2579,16 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   [get_bd_pins adc_22/m_axis_aresetn] \
   [get_bd_pins adc_30/m_axis_aresetn] \
   [get_bd_pins adc_32/m_axis_aresetn] \
-  [get_bd_pins adc_20/m_axis_aresetn]
+  [get_bd_pins adc_20/m_axis_aresetn] \
+  [get_bd_pins smartconnect_1/aresetn] \
+  [get_bd_pins adc_01/m_axis_aresetn] \
+  [get_bd_pins adc_03/m_axis_aresetn] \
+  [get_bd_pins adc_11/m_axis_aresetn] \
+  [get_bd_pins adc_13/m_axis_aresetn] \
+  [get_bd_pins adc_21/m_axis_aresetn] \
+  [get_bd_pins adc_23/m_axis_aresetn] \
+  [get_bd_pins adc_31/m_axis_aresetn] \
+  [get_bd_pins adc_33/m_axis_aresetn]
   connect_bd_net -net s_axis_aclk_1  [get_bd_pins s_axis_aclk] \
   [get_bd_pins adc_00/s_axis_aclk] \
   [get_bd_pins adc_10/s_axis_aclk] \
@@ -1509,7 +2597,15 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   [get_bd_pins adc_22/s_axis_aclk] \
   [get_bd_pins adc_30/s_axis_aclk] \
   [get_bd_pins adc_32/s_axis_aclk] \
-  [get_bd_pins adc_20/s_axis_aclk]
+  [get_bd_pins adc_20/s_axis_aclk] \
+  [get_bd_pins adc_01/s_axis_aclk] \
+  [get_bd_pins adc_03/s_axis_aclk] \
+  [get_bd_pins adc_11/s_axis_aclk] \
+  [get_bd_pins adc_13/s_axis_aclk] \
+  [get_bd_pins adc_21/s_axis_aclk] \
+  [get_bd_pins adc_23/s_axis_aclk] \
+  [get_bd_pins adc_31/s_axis_aclk] \
+  [get_bd_pins adc_33/s_axis_aclk]
   connect_bd_net -net trig_cap_1  [get_bd_pins signal_capture_trigger/gpio_io_o] \
   [get_bd_pins adc_00/trigger] \
   [get_bd_pins adc_02/trigger] \
@@ -1518,7 +2614,15 @@ proc create_hier_cell_signal_capture { parentCell nameHier } {
   [get_bd_pins adc_22/trigger] \
   [get_bd_pins adc_30/trigger] \
   [get_bd_pins adc_32/trigger] \
-  [get_bd_pins adc_20/trigger]
+  [get_bd_pins adc_20/trigger] \
+  [get_bd_pins adc_01/trigger] \
+  [get_bd_pins adc_03/trigger] \
+  [get_bd_pins adc_11/trigger] \
+  [get_bd_pins adc_13/trigger] \
+  [get_bd_pins adc_21/trigger] \
+  [get_bd_pins adc_23/trigger] \
+  [get_bd_pins adc_31/trigger] \
+  [get_bd_pins adc_33/trigger]
 
   # Restore current instance
   current_bd_instance $oldCurInst
@@ -1772,6 +2876,38 @@ proc create_root_design { parentCell } {
 
   set vout32 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout32 ]
 
+  set vin01 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin01 ]
+
+  set vout01 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout01 ]
+
+  set vin03 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin03 ]
+
+  set vout03 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout03 ]
+
+  set vin11 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin11 ]
+
+  set vout11 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout11 ]
+
+  set vin13 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin13 ]
+
+  set vout13 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout13 ]
+
+  set vin21 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin21 ]
+
+  set vout21 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout21 ]
+
+  set vin23 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin23 ]
+
+  set vout23 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout23 ]
+
+  set vin31 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin31 ]
+
+  set vout31 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout31 ]
+
+  set vin33 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vin33 ]
+
+  set vout33 [ create_bd_intf_port -mode Master -vlnv xilinx.com:interface:diff_analog_io_rtl:1.0 vout33 ]
+
 
   # Create ports
 
@@ -1788,6 +2924,7 @@ proc create_root_design { parentCell } {
     CONFIG.PSU_MIO_13_POLARITY {Default} \
     CONFIG.PSU_MIO_20_POLARITY {Default} \
     CONFIG.PSU_MIO_21_POLARITY {Default} \
+    CONFIG.PSU_MIO_22_INPUT_TYPE {cmos} \
     CONFIG.PSU_MIO_22_POLARITY {Default} \
     CONFIG.PSU_MIO_23_POLARITY {Default} \
     CONFIG.PSU_MIO_24_POLARITY {Default} \
@@ -2088,105 +3225,206 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
 
   # Create instance: rfdc, and set properties
   set rfdc [ create_bd_cell -type ip -vlnv xilinx.com:ip:usp_rf_data_converter:2.6 rfdc ]
-  # Enable slices before applying parameters that depend on active tiles.
-  set slice_settings {}
-  set tile_rates {}
-  set adc_types {}
-  foreach tile {0 1 2 3} {
-    lappend tile_rates CONFIG.ADC${tile}_Sampling_Rate 2.0 CONFIG.DAC${tile}_Sampling_Rate 2.0
-    lappend slice_settings CONFIG.ADC_Slice${tile}1_Enable false \
-      CONFIG.DAC_Slice${tile}1_Enable false
-    foreach slice {0 2} {
-      lappend slice_settings CONFIG.ADC_Slice${tile}${slice}_Enable true \
-        CONFIG.DAC_Slice${tile}${slice}_Enable true
-      lappend adc_types CONFIG.ADC_Data_Type${tile}${slice} 1
-    }
-  }
-  set_property -dict $slice_settings $rfdc
-  set_property -dict $tile_rates $rfdc
-  set_property -dict $adc_types $rfdc
   set_property -dict [list \
     CONFIG.ADC0_Clock_Source {2} \
     CONFIG.ADC0_Multi_Tile_Sync {true} \
+    CONFIG.ADC0_Outclk_Freq {250.000} \
+    CONFIG.ADC0_Sampling_Rate {2.0} \
     CONFIG.ADC1_Clock_Source {2} \
     CONFIG.ADC1_Multi_Tile_Sync {true} \
+    CONFIG.ADC1_Outclk_Freq {250.000} \
+    CONFIG.ADC1_Sampling_Rate {2.0} \
     CONFIG.ADC2_Clock_Dist {2} \
     CONFIG.ADC2_Multi_Tile_Sync {true} \
+    CONFIG.ADC2_Outclk_Freq {250.000} \
     CONFIG.ADC2_PLL_Enable {true} \
     CONFIG.ADC2_Refclk_Freq {500.000} \
+    CONFIG.ADC2_Sampling_Rate {2.0} \
     CONFIG.ADC3_Clock_Source {2} \
     CONFIG.ADC3_Multi_Tile_Sync {true} \
+    CONFIG.ADC3_Outclk_Freq {250.000} \
+    CONFIG.ADC3_Sampling_Rate {2.0} \
+    CONFIG.ADC_Data_Type00 {1} \
+    CONFIG.ADC_Data_Type01 {1} \
+    CONFIG.ADC_Data_Type02 {1} \
+    CONFIG.ADC_Data_Type03 {1} \
+    CONFIG.ADC_Data_Type10 {1} \
+    CONFIG.ADC_Data_Type11 {1} \
+    CONFIG.ADC_Data_Type12 {1} \
+    CONFIG.ADC_Data_Type13 {1} \
+    CONFIG.ADC_Data_Type20 {1} \
+    CONFIG.ADC_Data_Type21 {1} \
+    CONFIG.ADC_Data_Type22 {1} \
+    CONFIG.ADC_Data_Type23 {1} \
+    CONFIG.ADC_Data_Type30 {1} \
+    CONFIG.ADC_Data_Type31 {1} \
+    CONFIG.ADC_Data_Type32 {1} \
+    CONFIG.ADC_Data_Type33 {1} \
     CONFIG.ADC_Data_Width00 {2} \
+    CONFIG.ADC_Data_Width01 {2} \
     CONFIG.ADC_Data_Width02 {2} \
+    CONFIG.ADC_Data_Width03 {2} \
     CONFIG.ADC_Data_Width10 {2} \
+    CONFIG.ADC_Data_Width11 {2} \
     CONFIG.ADC_Data_Width12 {2} \
+    CONFIG.ADC_Data_Width13 {2} \
     CONFIG.ADC_Data_Width20 {2} \
+    CONFIG.ADC_Data_Width21 {2} \
     CONFIG.ADC_Data_Width22 {2} \
+    CONFIG.ADC_Data_Width23 {2} \
     CONFIG.ADC_Data_Width30 {2} \
+    CONFIG.ADC_Data_Width31 {2} \
     CONFIG.ADC_Data_Width32 {2} \
+    CONFIG.ADC_Data_Width33 {2} \
     CONFIG.ADC_Decimation_Mode00 {4} \
+    CONFIG.ADC_Decimation_Mode01 {4} \
     CONFIG.ADC_Decimation_Mode02 {4} \
+    CONFIG.ADC_Decimation_Mode03 {4} \
     CONFIG.ADC_Decimation_Mode10 {4} \
+    CONFIG.ADC_Decimation_Mode11 {4} \
     CONFIG.ADC_Decimation_Mode12 {4} \
+    CONFIG.ADC_Decimation_Mode13 {4} \
     CONFIG.ADC_Decimation_Mode20 {4} \
+    CONFIG.ADC_Decimation_Mode21 {4} \
     CONFIG.ADC_Decimation_Mode22 {4} \
+    CONFIG.ADC_Decimation_Mode23 {4} \
     CONFIG.ADC_Decimation_Mode30 {4} \
+    CONFIG.ADC_Decimation_Mode31 {4} \
     CONFIG.ADC_Decimation_Mode32 {4} \
+    CONFIG.ADC_Decimation_Mode33 {4} \
     CONFIG.ADC_Mixer_Type00 {2} \
+    CONFIG.ADC_Mixer_Type01 {2} \
     CONFIG.ADC_Mixer_Type02 {2} \
+    CONFIG.ADC_Mixer_Type03 {2} \
     CONFIG.ADC_Mixer_Type10 {2} \
+    CONFIG.ADC_Mixer_Type11 {2} \
     CONFIG.ADC_Mixer_Type12 {2} \
+    CONFIG.ADC_Mixer_Type13 {2} \
     CONFIG.ADC_Mixer_Type20 {2} \
+    CONFIG.ADC_Mixer_Type21 {2} \
     CONFIG.ADC_Mixer_Type22 {2} \
+    CONFIG.ADC_Mixer_Type23 {2} \
     CONFIG.ADC_Mixer_Type30 {2} \
+    CONFIG.ADC_Mixer_Type31 {2} \
     CONFIG.ADC_Mixer_Type32 {2} \
+    CONFIG.ADC_Mixer_Type33 {2} \
     CONFIG.ADC_NCO_Freq00 {1.0} \
+    CONFIG.ADC_NCO_Freq01 {1.0} \
+    CONFIG.ADC_Slice00_Enable {true} \
+    CONFIG.ADC_Slice01_Enable {true} \
+    CONFIG.ADC_Slice02_Enable {true} \
+    CONFIG.ADC_Slice03_Enable {true} \
+    CONFIG.ADC_Slice10_Enable {true} \
+    CONFIG.ADC_Slice11_Enable {true} \
+    CONFIG.ADC_Slice12_Enable {true} \
+    CONFIG.ADC_Slice13_Enable {true} \
+    CONFIG.ADC_Slice20_Enable {true} \
+    CONFIG.ADC_Slice21_Enable {true} \
+    CONFIG.ADC_Slice22_Enable {true} \
+    CONFIG.ADC_Slice23_Enable {true} \
+    CONFIG.ADC_Slice30_Enable {true} \
+    CONFIG.ADC_Slice31_Enable {true} \
+    CONFIG.ADC_Slice32_Enable {true} \
+    CONFIG.ADC_Slice33_Enable {true} \
     CONFIG.DAC0_Clock_Source {6} \
     CONFIG.DAC0_Multi_Tile_Sync {true} \
+    CONFIG.DAC0_Outclk_Freq {250.000} \
+    CONFIG.DAC0_Sampling_Rate {2.0} \
     CONFIG.DAC1_Clock_Source {6} \
     CONFIG.DAC1_Multi_Tile_Sync {true} \
+    CONFIG.DAC1_Outclk_Freq {250.000} \
+    CONFIG.DAC1_Sampling_Rate {2.0} \
     CONFIG.DAC2_Clock_Dist {2} \
     CONFIG.DAC2_Multi_Tile_Sync {true} \
+    CONFIG.DAC2_Outclk_Freq {250.000} \
     CONFIG.DAC2_PLL_Enable {true} \
     CONFIG.DAC2_Refclk_Freq {500.000} \
+    CONFIG.DAC2_Sampling_Rate {2.0} \
     CONFIG.DAC3_Clock_Source {6} \
     CONFIG.DAC3_Multi_Tile_Sync {true} \
+    CONFIG.DAC3_Outclk_Freq {250.000} \
+    CONFIG.DAC3_Sampling_Rate {2.0} \
     CONFIG.DAC_Data_Type00 {0} \
+    CONFIG.DAC_Data_Type01 {0} \
+    CONFIG.DAC_Data_Type02 {0} \
+    CONFIG.DAC_Data_Type03 {0} \
     CONFIG.DAC_Data_Type10 {0} \
+    CONFIG.DAC_Data_Type11 {0} \
     CONFIG.DAC_Data_Type12 {0} \
+    CONFIG.DAC_Data_Type13 {0} \
+    CONFIG.DAC_Data_Type20 {0} \
+    CONFIG.DAC_Data_Type21 {0} \
+    CONFIG.DAC_Data_Type22 {0} \
+    CONFIG.DAC_Data_Type23 {0} \
+    CONFIG.DAC_Data_Type30 {0} \
+    CONFIG.DAC_Data_Type31 {0} \
+    CONFIG.DAC_Data_Type32 {0} \
+    CONFIG.DAC_Data_Type33 {0} \
     CONFIG.DAC_Data_Width00 {2} \
+    CONFIG.DAC_Data_Width01 {2} \
     CONFIG.DAC_Data_Width02 {2} \
+    CONFIG.DAC_Data_Width03 {2} \
     CONFIG.DAC_Data_Width10 {2} \
+    CONFIG.DAC_Data_Width11 {2} \
     CONFIG.DAC_Data_Width12 {2} \
+    CONFIG.DAC_Data_Width13 {2} \
     CONFIG.DAC_Data_Width20 {2} \
+    CONFIG.DAC_Data_Width21 {2} \
     CONFIG.DAC_Data_Width22 {2} \
+    CONFIG.DAC_Data_Width23 {2} \
     CONFIG.DAC_Data_Width30 {2} \
+    CONFIG.DAC_Data_Width31 {2} \
     CONFIG.DAC_Data_Width32 {2} \
+    CONFIG.DAC_Data_Width33 {2} \
     CONFIG.DAC_Interpolation_Mode00 {4} \
+    CONFIG.DAC_Interpolation_Mode01 {4} \
     CONFIG.DAC_Interpolation_Mode02 {4} \
+    CONFIG.DAC_Interpolation_Mode03 {4} \
     CONFIG.DAC_Interpolation_Mode10 {4} \
+    CONFIG.DAC_Interpolation_Mode11 {4} \
     CONFIG.DAC_Interpolation_Mode12 {4} \
+    CONFIG.DAC_Interpolation_Mode13 {4} \
     CONFIG.DAC_Interpolation_Mode20 {4} \
+    CONFIG.DAC_Interpolation_Mode21 {4} \
     CONFIG.DAC_Interpolation_Mode22 {4} \
+    CONFIG.DAC_Interpolation_Mode23 {4} \
     CONFIG.DAC_Interpolation_Mode30 {4} \
+    CONFIG.DAC_Interpolation_Mode31 {4} \
     CONFIG.DAC_Interpolation_Mode32 {4} \
+    CONFIG.DAC_Interpolation_Mode33 {4} \
     CONFIG.DAC_Mixer_Type00 {2} \
+    CONFIG.DAC_Mixer_Type01 {2} \
     CONFIG.DAC_Mixer_Type02 {2} \
+    CONFIG.DAC_Mixer_Type03 {2} \
     CONFIG.DAC_Mixer_Type10 {2} \
+    CONFIG.DAC_Mixer_Type11 {2} \
     CONFIG.DAC_Mixer_Type12 {2} \
+    CONFIG.DAC_Mixer_Type13 {2} \
     CONFIG.DAC_Mixer_Type20 {2} \
+    CONFIG.DAC_Mixer_Type21 {2} \
     CONFIG.DAC_Mixer_Type22 {2} \
+    CONFIG.DAC_Mixer_Type23 {2} \
     CONFIG.DAC_Mixer_Type30 {2} \
+    CONFIG.DAC_Mixer_Type31 {2} \
     CONFIG.DAC_Mixer_Type32 {2} \
+    CONFIG.DAC_Mixer_Type33 {2} \
+    CONFIG.DAC_Slice00_Enable {true} \
+    CONFIG.DAC_Slice01_Enable {true} \
+    CONFIG.DAC_Slice02_Enable {true} \
+    CONFIG.DAC_Slice03_Enable {true} \
+    CONFIG.DAC_Slice10_Enable {true} \
+    CONFIG.DAC_Slice11_Enable {true} \
+    CONFIG.DAC_Slice12_Enable {true} \
+    CONFIG.DAC_Slice13_Enable {true} \
+    CONFIG.DAC_Slice20_Enable {true} \
+    CONFIG.DAC_Slice21_Enable {true} \
+    CONFIG.DAC_Slice22_Enable {true} \
+    CONFIG.DAC_Slice23_Enable {true} \
+    CONFIG.DAC_Slice30_Enable {true} \
+    CONFIG.DAC_Slice31_Enable {true} \
+    CONFIG.DAC_Slice32_Enable {true} \
+    CONFIG.DAC_Slice33_Enable {true} \
   ] $rfdc
-
-  # Apply the AXI-stream clock rates after the converter datapaths are configured.
-  set stream_clocks {}
-  foreach tile {0 1 2 3} {
-    lappend stream_clocks CONFIG.ADC${tile}_Outclk_Freq 250.000 \
-      CONFIG.DAC${tile}_Outclk_Freq 250.000
-  }
-  set_property -dict $stream_clocks $rfdc
 
 
   # Create instance: sysref_capture
@@ -2270,21 +3508,45 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
   connect_bd_intf_net -intf_net dac2_clk_1 [get_bd_intf_ports dac2_clk] [get_bd_intf_pins rfdc/dac2_clk]
   connect_bd_intf_net -intf_net pl_clk_0_1 [get_bd_intf_ports pl_clk] [get_bd_intf_pins sysref_capture/pl_clk]
   connect_bd_intf_net -intf_net pl_sysref_0_1 [get_bd_intf_ports pl_sysref] [get_bd_intf_pins sysref_capture/pl_sysref]
+  connect_bd_intf_net -intf_net rfdc_m01_axis [get_bd_intf_pins rfdc/m01_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_01]
   connect_bd_intf_net -intf_net rfdc_m02_axis [get_bd_intf_pins rfdc/m02_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_02]
+  connect_bd_intf_net -intf_net rfdc_m03_axis [get_bd_intf_pins rfdc/m03_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_03]
+  connect_bd_intf_net -intf_net rfdc_m11_axis [get_bd_intf_pins rfdc/m11_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_11]
+  connect_bd_intf_net -intf_net rfdc_m13_axis [get_bd_intf_pins rfdc/m13_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_13]
+  connect_bd_intf_net -intf_net rfdc_m21_axis [get_bd_intf_pins rfdc/m21_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_21]
   connect_bd_intf_net -intf_net rfdc_m22_axis [get_bd_intf_pins rfdc/m22_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_22]
+  connect_bd_intf_net -intf_net rfdc_m23_axis [get_bd_intf_pins rfdc/m23_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_23]
+  connect_bd_intf_net -intf_net rfdc_m31_axis [get_bd_intf_pins rfdc/m31_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_31]
   connect_bd_intf_net -intf_net rfdc_m32_axis [get_bd_intf_pins rfdc/m32_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_32]
+  connect_bd_intf_net -intf_net rfdc_m33_axis [get_bd_intf_pins rfdc/m33_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_33]
+  connect_bd_intf_net -intf_net rfdc_vout01 [get_bd_intf_ports vout01] [get_bd_intf_pins rfdc/vout01]
   connect_bd_intf_net -intf_net rfdc_vout02 [get_bd_intf_ports vout02] [get_bd_intf_pins rfdc/vout02]
+  connect_bd_intf_net -intf_net rfdc_vout03 [get_bd_intf_ports vout03] [get_bd_intf_pins rfdc/vout03]
+  connect_bd_intf_net -intf_net rfdc_vout11 [get_bd_intf_ports vout11] [get_bd_intf_pins rfdc/vout11]
   connect_bd_intf_net -intf_net rfdc_vout12 [get_bd_intf_ports vout12] [get_bd_intf_pins rfdc/vout12]
+  connect_bd_intf_net -intf_net rfdc_vout13 [get_bd_intf_ports vout13] [get_bd_intf_pins rfdc/vout13]
+  connect_bd_intf_net -intf_net rfdc_vout21 [get_bd_intf_ports vout21] [get_bd_intf_pins rfdc/vout21]
   connect_bd_intf_net -intf_net rfdc_vout22 [get_bd_intf_ports vout22] [get_bd_intf_pins rfdc/vout22]
+  connect_bd_intf_net -intf_net rfdc_vout23 [get_bd_intf_ports vout23] [get_bd_intf_pins rfdc/vout23]
+  connect_bd_intf_net -intf_net rfdc_vout31 [get_bd_intf_ports vout31] [get_bd_intf_pins rfdc/vout31]
   connect_bd_intf_net -intf_net rfdc_vout32 [get_bd_intf_ports vout32] [get_bd_intf_pins rfdc/vout32]
+  connect_bd_intf_net -intf_net rfdc_vout33 [get_bd_intf_ports vout33] [get_bd_intf_pins rfdc/vout33]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_00 [get_bd_intf_pins signal_player/AXIS_DAC_00] [get_bd_intf_pins rfdc/s00_axis]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_1 [get_bd_intf_pins rfdc/s01_axis] [get_bd_intf_pins signal_player/AXIS_DAC_01]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_01 [get_bd_intf_pins signal_player/AXIS_DAC_02] [get_bd_intf_pins rfdc/s02_axis]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_03 [get_bd_intf_pins rfdc/s03_axis] [get_bd_intf_pins signal_player/AXIS_DAC_03]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_10 [get_bd_intf_pins signal_player/AXIS_DAC_10] [get_bd_intf_pins rfdc/s10_axis]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_11 [get_bd_intf_pins signal_player/AXIS_DAC_12] [get_bd_intf_pins rfdc/s12_axis]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_12 [get_bd_intf_pins rfdc/s11_axis] [get_bd_intf_pins signal_player/AXIS_DAC_11]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_13 [get_bd_intf_pins rfdc/s13_axis] [get_bd_intf_pins signal_player/AXIS_DAC_13]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_20 [get_bd_intf_pins signal_player/AXIS_DAC_20] [get_bd_intf_pins rfdc/s20_axis]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_21 [get_bd_intf_pins signal_player/AXIS_DAC_22] [get_bd_intf_pins rfdc/s22_axis]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_22 [get_bd_intf_pins rfdc/s21_axis] [get_bd_intf_pins signal_player/AXIS_DAC_21]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_23 [get_bd_intf_pins rfdc/s23_axis] [get_bd_intf_pins signal_player/AXIS_DAC_23]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_30 [get_bd_intf_pins signal_player/AXIS_DAC_30] [get_bd_intf_pins rfdc/s30_axis]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_31 [get_bd_intf_pins rfdc/s31_axis] [get_bd_intf_pins signal_player/AXIS_DAC_31]
   connect_bd_intf_net -intf_net signal_player_AXIS_DAC_32 [get_bd_intf_pins signal_player/AXIS_DAC_32] [get_bd_intf_pins rfdc/s32_axis]
+  connect_bd_intf_net -intf_net signal_player_AXIS_DAC_33 [get_bd_intf_pins rfdc/s33_axis] [get_bd_intf_pins signal_player/AXIS_DAC_33]
   connect_bd_intf_net -intf_net smartconnect_0_M01_AXI [get_bd_intf_pins smartconnect_0/M01_AXI] [get_bd_intf_pins signal_player/S_AXI]
   connect_bd_intf_net -intf_net sysref_in_1 [get_bd_intf_ports sysref_in] [get_bd_intf_pins rfdc/sysref_in]
   connect_bd_intf_net -intf_net usp_rf_data_converter_0_m00_axis [get_bd_intf_pins rfdc/m00_axis] [get_bd_intf_pins signal_capture/AXIS_ADC_00]
@@ -2296,13 +3558,21 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
   connect_bd_intf_net -intf_net usp_rf_data_converter_0_vout20 [get_bd_intf_ports vout20] [get_bd_intf_pins rfdc/vout20]
   connect_bd_intf_net -intf_net usp_rf_data_converter_0_vout30 [get_bd_intf_ports vout30] [get_bd_intf_pins rfdc/vout30]
   connect_bd_intf_net -intf_net vin00_1 [get_bd_intf_ports vin00] [get_bd_intf_pins rfdc/vin00]
+  connect_bd_intf_net -intf_net vin01_1 [get_bd_intf_ports vin01] [get_bd_intf_pins rfdc/vin01]
   connect_bd_intf_net -intf_net vin02_0_1 [get_bd_intf_ports vin02] [get_bd_intf_pins rfdc/vin02]
+  connect_bd_intf_net -intf_net vin03_1 [get_bd_intf_ports vin03] [get_bd_intf_pins rfdc/vin03]
   connect_bd_intf_net -intf_net vin10_1 [get_bd_intf_ports vin10] [get_bd_intf_pins rfdc/vin10]
+  connect_bd_intf_net -intf_net vin11_1 [get_bd_intf_ports vin11] [get_bd_intf_pins rfdc/vin11]
   connect_bd_intf_net -intf_net vin12_0_1 [get_bd_intf_ports vin12] [get_bd_intf_pins rfdc/vin12]
+  connect_bd_intf_net -intf_net vin13_1 [get_bd_intf_ports vin13] [get_bd_intf_pins rfdc/vin13]
   connect_bd_intf_net -intf_net vin20_1 [get_bd_intf_ports vin20] [get_bd_intf_pins rfdc/vin20]
+  connect_bd_intf_net -intf_net vin21_1 [get_bd_intf_ports vin21] [get_bd_intf_pins rfdc/vin21]
   connect_bd_intf_net -intf_net vin22_0_1 [get_bd_intf_ports vin22] [get_bd_intf_pins rfdc/vin22]
+  connect_bd_intf_net -intf_net vin23_1 [get_bd_intf_ports vin23] [get_bd_intf_pins rfdc/vin23]
   connect_bd_intf_net -intf_net vin30_1 [get_bd_intf_ports vin30] [get_bd_intf_pins rfdc/vin30]
+  connect_bd_intf_net -intf_net vin31_1 [get_bd_intf_ports vin31] [get_bd_intf_pins rfdc/vin31]
   connect_bd_intf_net -intf_net vin32_0_1 [get_bd_intf_ports vin32] [get_bd_intf_pins rfdc/vin32]
+  connect_bd_intf_net -intf_net vin33_1 [get_bd_intf_ports vin33] [get_bd_intf_pins rfdc/vin33]
   connect_bd_intf_net -intf_net zynq_ultra_ps_e_0_M_AXI_HPM0_FPD [get_bd_intf_pins zynq_ultra_ps_e_0/M_AXI_HPM0_FPD] [get_bd_intf_pins axi_smc/S00_AXI]
   connect_bd_intf_net -intf_net zynq_ultra_ps_e_0_M_AXI_HPM1_FPD [get_bd_intf_pins smartconnect_0/S00_AXI] [get_bd_intf_pins zynq_ultra_ps_e_0/M_AXI_HPM1_FPD]
 
@@ -2372,7 +3642,7 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
 
   # Create address segments
   assign_bd_address -offset 0xA0050000 -range 0x00010000 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs axi_intc/S_AXI/Reg] -force
-  assign_bd_address -offset 0xB0020000 -range 0x00002000 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_00/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB0020000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_00/bram_ctrl/S_AXI/Mem0] -force
   assign_bd_address -offset 0xB0022000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_1 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_02/bram_ctrl/S_AXI/Mem0] -force
   assign_bd_address -offset 0xB0024000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_2 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_10/bram_ctrl/S_AXI/Mem0] -force
   assign_bd_address -offset 0xB0026000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_3 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_12/bram_ctrl/S_AXI/Mem0] -force
@@ -2381,6 +3651,14 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
   assign_bd_address -offset 0xB002C000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_6 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_30/bram_ctrl/S_AXI/Mem0] -force
   assign_bd_address -offset 0xB002E000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_7 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_32/bram_ctrl/S_AXI/Mem0] -force
   assign_bd_address -offset 0xB0030000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_8 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_player/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB0040000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_9 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_01/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB0042000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_10 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_03/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB0044000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_11 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_11/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB0046000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_12 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_13/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB0048000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_13 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_21/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB004A000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_14 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_23/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB004C000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_15 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_31/bram_ctrl/S_AXI/Mem0] -force
+  assign_bd_address -offset 0xB004E000 -range 0x00002000 -with_name SEG_bram_ctrl_Mem0_16 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_capture/adc_33/bram_ctrl/S_AXI/Mem0] -force
   assign_bd_address -offset 0xA0040000 -range 0x00010000 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs sysref_capture/clkwiz/s_axi_lite/Reg] -force
   assign_bd_address -offset 0xB0010000 -range 0x00010000 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs signal_player/gpio_enable/S_AXI/Reg] -force
   assign_bd_address -offset 0xA0000000 -range 0x00040000 -target_address_space [get_bd_addr_spaces zynq_ultra_ps_e_0/Data] [get_bd_addr_segs rfdc/s_axi/Reg] -force
@@ -2400,5 +3678,6 @@ Port;FD4A0000;FD4AFFFF;0|FPD;DPDMA;FD4C0000;FD4CFFFF;0|FPD;DDR_XMPU5_CFG;FD05000
 # MAIN FLOW
 ##################################################################
 
-
 create_root_design ""
+
+
