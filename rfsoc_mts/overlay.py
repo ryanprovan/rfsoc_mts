@@ -11,7 +11,6 @@ import xrfdc
 import numpy as np
 import matplotlib.pyplot as plt
 import os
-from pathlib import Path
 
 
 class Overlay(Overlay):
@@ -34,26 +33,14 @@ class Overlay(Overlay):
                  sync_on_init=False,
                  **kwargs):
         
-        # -- Identify board and set constants --
-        board = os.getenv('BOARD')
-        if not board:
-            board_file = Path('/proc/device-tree/chosen/pynq_board')
-            if board_file.is_file():
-                board = board_file.read_bytes().rstrip(b'\0').decode()
-        
-        if board not in SAMPLE_RATE_MHZ:
-            raise ValueError(f"Unsupported board: {board}")
-        self.sample_rate_mhz = SAMPLE_RATE_MHZ[board]
-            
         # -- Generate default bitfile name --
         if bitfile_name is None:
-            this_dir = os.path.dirname(__file__)
-            bitfile_name = os.path.join(this_dir, 'bitstream', 'mts.xsa')
+            bitfile_name = 'mts-mixers.xsa'
 
-            if not os.path.isfile(bitfile_name):
-                raise ValueError("Please provide a valid .xsa file for the hardware overlay.")
-            
-            
+        this_dir = os.path.dirname(__file__)
+        bitfile_path = os.path.join(this_dir, 'bitstream', bitfile_name)
+        if os.path.isfile(bitfile_path):
+            bitfile_name = bitfile_path
 
         # -- Load bitstream/xsa --
         PL.reset()

@@ -14,13 +14,13 @@
 # PYNQ Multi-Tile Sychronisation on RFSoC.
 This repository provides a set of Vivado reference designs and Jupyter Notebooks to demonstrate the syncrhonisation of Radio Frequency Data Converters (RFDCs) on the RFSoC device using the Multi-Tile Synchronisation engine using the PYNQ framework. The repository demonstrates designs targetted for systems whose RFDCs are configured to operate both (1) with digital mixing stages (Digital Feature Synchronisation), and without digital mixing stages (Bypass Mode). Adoption of the Fine Mixers requires extra syncrhonisation stages to achieve phase alignment between data converters.
 
-This repository has been tested with [PYNQ image v4.1](https://github.com/Xilinx/PYNQ/releases) (Vivado 2025.2) for the following RFSoC development boards. Newer PYNQ versions may require different Vivado versions; please verify compatibility against the PYNQ release notes:
+Installation requires PYNQ 4.1 or later with `pynq install` and the updated `xrfdc` MTS API, as provided by the `pynq-next` branch. The reference designs target the following boards:
 
-| Board | PYNQ image | Vivado build | Converter rate |
-| --- | --- | --- | --- |
-| [RFSoC4x2](http://rfsoc-pynq.io/) | 3.1.1 | 2024.1 | 4 GS/s |
-| [ZCU208](https://www.xilinx.com/products/boards-and-kits/zcu208.html) | 3.1.1 | 2024.1 | 4 GS/s |
-| ZCU216 | 4.0.0 | 2025.2 | 2 GS/s |
+| Board | Converter rate |
+| --- | --- |
+| [RFSoC4x2](http://rfsoc-pynq.io/) | 4 GS/s |
+| [ZCU208](https://www.amd.com/en/products/adaptive-socs-and-fpgas/evaluation-boards/zcu208.html) | 4 GS/s |
+| [ZCU216](https://www.amd.com/en/products/adaptive-socs-and-fpgas/evaluation-boards/zcu216.html) | 2 GS/s |
 
 <p align="center">
   <img src="./demonstration.gif" width="75%" height="75%" />
@@ -44,16 +44,13 @@ Follow the instructions below to install the Multi-Tile Synchronisation (MTS) De
 
 Run the commands below in the Jupyter terminal to install the MTS demonstrator.
 
-> [!WARNING]
-> The commands below modify the `xrfdc` package included with PYNQ. If you have made local changes to this package, you should back them up before installing this repository. Additionally, because these modifications replace the default `xrfdc` package, they may affect the behaviour of other PYNQ designs on your device.
-
 ```sh
 git clone https://github.com/strath-sdr/rfsoc_mts
 cd rfsoc_mts
-bash install.sh
+pynq install .
 ```
 
-Once installation has complete you will find the Multi-Tile Synchronisation notebooks in the Jupyter workspace directory. The folder will be named 'rfsoc_mts'.
+Once installation is complete, you will find the notebooks and images in the Jupyter workspace directory, in a folder named `rfsoc_mts`.
 
 ## Using the Project Files
 The following software is required to use the project files in this repository.
