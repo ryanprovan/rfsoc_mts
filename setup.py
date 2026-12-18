@@ -15,9 +15,9 @@ class BoardBuild(build_py):
             if board_file.is_file():
                 board = board_file.read_bytes().rstrip(b'\0\n').decode()
 
-        if board not in ('RFSoC4x2', 'ZCU208', 'ZCU216'):
+        if board not in ('RFSoC4x2', 'ZCU111', 'ZCU208', 'ZCU216'):
             raise ValueError(
-                'Set BOARD to RFSoC4x2, ZCU208 or ZCU216 before building.'
+                'Set BOARD to RFSoC4x2, ZCU111, ZCU208 or ZCU216 before building.'
             )
 
         # Check the required bitstreams and clock files.
@@ -26,10 +26,10 @@ class BoardBuild(build_py):
             source / f'rfsoc-mts-{design}/bitstream/mts-{design}.xsa'
             for design in ('bypass', 'mixers')
         ]
-        clocks = [
-            source / 'xrfclk' / name
-            for name in ('LMK04828_500.0.txt', 'LMX2594_500.0.txt')
-        ]
+        clock_names = ('LMK04208_122.88.txt', 'LMX2594_204.8.txt') if board == 'ZCU111' else (
+            'LMK04828_500.0.txt', 'LMX2594_500.0.txt'
+        )
+        clocks = [source / 'xrfclk' / name for name in clock_names]
         missing = [str(path) for path in bitstreams + clocks if not path.is_file()]
         if missing:
             raise FileNotFoundError(
