@@ -15,8 +15,8 @@ class SignalPlayer(DefaultHierarchy):
         super().__init__(description)
         
         # -- Map MMIO array to signal_player & declare its length --
-        self._mmio_array = self.bram_ctrl.mmio.array.view(np.int16)
-        self.length = self._mmio_array.shape[0]
+        self._mmio_array = self.bram_ctrl.mmio.array
+        self.length = self._mmio_array.shape[0] * 2
         
         # -- Ensure enable is defaulted to off --
         self.disable()
@@ -45,7 +45,7 @@ class SignalPlayer(DefaultHierarchy):
         else:
             signal_array[:] = signal.real
 
-        self._mmio_array[:] = signal_array
+        self.bram_ctrl.mmio.write(0, signal_array.tobytes())
         
     
     @staticmethod
@@ -69,10 +69,10 @@ class SignalCapture(DefaultHierarchy):
 
         for hier_name in self.bram_hierarchies:
             adc_hierarchy = getattr(self, hier_name)
-            self._mmio_arrays[hier_name] = adc_hierarchy.bram_ctrl.mmio.array.view(np.int16)
+            self._mmio_arrays[hier_name] = adc_hierarchy.bram_ctrl.mmio.array
             
         # -- Assume all BRAM captures have same length --
-        self.length = self._mmio_arrays[self.bram_hierarchies[0]].shape[0]
+        self.length = self._mmio_arrays[self.bram_hierarchies[0]].shape[0] * 2
         
         # -- Ensure trigger is off by default --
         self.signal_capture_trigger.channel1[0].off()
@@ -105,7 +105,9 @@ class SignalCapture(DefaultHierarchy):
         self.trigger()
         
         for channel, hier_name in enumerate(self.bram_hierarchies):
-            mmio_array = self._mmio_arrays[hier_name]
+            mmio_array = np.fromiter(
+                self._mmio_arrays[hier_name], dtype=np.uint32
+            ).view(np.int16)
 
             if iq:
                 buffer[channel] = mmio_array[0::2] + 1j * mmio_array[1::2]
