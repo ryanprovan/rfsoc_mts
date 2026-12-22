@@ -22,8 +22,6 @@ This repository has been tested with [PYNQ image v4.1](https://github.com/Xilinx
 | [ZCU208](https://www.amd.com/en/products/adaptive-socs-and-fpgas/evaluation-boards/zcu208.html) | 4 GS/s |
 | [ZCU216](https://www.amd.com/en/products/adaptive-socs-and-fpgas/evaluation-boards/zcu216.html) | 2 GS/s |
 
-An initial [ZCU111 port](boards/ZCU111/README.md) is also available; its bitstreams and hardware validation are pending.
-
 <p align="center">
   <img src="./demonstration.gif" width="75%" height="75%" />
 </p>

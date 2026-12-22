@@ -1981,14 +1981,14 @@ proc create_root_design { parentCell } {
     CONFIG.DAC_Mixer_Mode13 {0} \
     CONFIG.DAC_NCO_Freq13 {0.0} \
     CONFIG.DAC_Interpolation_Mode13 {8} \
-    CONFIG.DAC_Data_Type00 {1} \
-    CONFIG.DAC_Data_Type01 {1} \
-    CONFIG.DAC_Data_Type02 {1} \
-    CONFIG.DAC_Data_Type03 {1} \
-    CONFIG.DAC_Data_Type10 {1} \
-    CONFIG.DAC_Data_Type11 {1} \
-    CONFIG.DAC_Data_Type12 {1} \
-    CONFIG.DAC_Data_Type13 {1} \
+    CONFIG.DAC_Data_Type00 {0} \
+    CONFIG.DAC_Data_Type01 {0} \
+    CONFIG.DAC_Data_Type02 {0} \
+    CONFIG.DAC_Data_Type03 {0} \
+    CONFIG.DAC_Data_Type10 {0} \
+    CONFIG.DAC_Data_Type11 {0} \
+    CONFIG.DAC_Data_Type12 {0} \
+    CONFIG.DAC_Data_Type13 {0} \
   ] $rfdc
 
   # Enable MTS after the converter tiles have been enabled.
